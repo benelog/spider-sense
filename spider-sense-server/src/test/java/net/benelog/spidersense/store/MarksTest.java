@@ -219,6 +219,31 @@ class MarksTest {
     }
 
     /**
+     * A process quiet for twice the retention, whose mark the writer found and remembers, is
+     * forgotten with its service. Back from that it gets a new row and a new start mark, or
+     * since=start would fail for a service that runs.
+     */
+    @Test
+    void aForgottenServiceThatComesBackIsMarkedAgainThoughTheWriterRemembersItsProcess() {
+        long hour = 3_600_000L;
+        exportAt("orders", 100, NOW);
+        exportAt("orders", 100, NOW + 1_000);
+
+        new Sweeper(store.sql(), 24, 0, () -> NOW + 49 * hour).sweep();
+        assertThat(startMarks()).isEmpty();
+        assertThat(store.services().all()).isEmpty();
+
+        exportAt("orders", 100, NOW + 49 * hour);
+
+        assertThat(startMarks()).extracting(Marks.Mark::at).containsExactly(NOW + 49 * hour);
+        assertThat(store.marks().newest(Marks.START, "orders")).isNotNull();
+        assertThat(store.services().all()).extracting(ServiceInfo::name).containsExactly("orders");
+
+        exportAt("orders", 100, NOW + 49 * hour + 1_000);
+        assertThat(startMarks()).hasSize(1);
+    }
+
+    /**
      * The same after a restart of the writing process, the standalone Spider Sense both
      * processes send to, whose memory of the marks it found is gone: the service row keeps
      * the process id of the service's last export, so that process is not new either.

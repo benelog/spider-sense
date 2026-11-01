@@ -8,7 +8,7 @@ import { chartBox, sparkline } from '../charts.js';
 import { histogramBars, bucketFilter, apdexCell, ERROR_RATE_BAD } from '../buckets.js';
 import { chartModeSwitch, throughputSpec } from '../throughput.js';
 import { statTiles, severityDot, kindChip, goToFinding } from '../widgets.js';
-import { dur, rate, pct, rel, bothTimes, ifRequests, count, counted } from '../format.js';
+import { dur, rate, pct, rel, bothTimes, ifRequests, isQuiet, count, counted } from '../format.js';
 
 const TINGLE_ICON = { 'slow-request': 'turtle', 'slow-query': 'database', error: 'bolt' };
 const TINGLE_LABEL = { 'slow-request': 'Slow request', 'slow-query': 'Slow query', error: 'Error' };
@@ -91,10 +91,18 @@ export function render(root, ctx) {
     actions: h('a.link-btn', router.link('/findings'), 'All findings'),
   }, findingsBody);
   const servicesBody = h('div.service-cards');
+  // The services that sent nothing in the window, under a button; it stays open across a refresh.
+  let quietOpen = false;
+  const quietBody = h('div.service-cards');
+  const quietToggle = h('button.quiet-toggle', {
+    type: 'button',
+    title: 'The services that sent nothing in this window',
+    onclick: () => { quietOpen = !quietOpen; paintQuiet(); },
+  });
   const servicesPanel = panel({
     title: 'Services',
     actions: h('a.link-btn', router.link('/services'), 'All services'),
-  }, servicesBody);
+  }, servicesBody, quietToggle, quietBody);
   const tingleBody = h('div.tingles', { tabindex: -1, role: 'region', 'aria-label': 'Tingles' });
   const kindChips = h('div.f-facet', { role: 'group', 'aria-label': 'Kind' });
   const tinglePanel = panel({ title: 'Tingles', class: 'tingle-panel', actions: kindChips }, tingleBody);
@@ -167,14 +175,33 @@ export function render(root, ctx) {
         frame ? h('div.mono.f-frame', frame) : null));
   }
 
-  function paintServices(list) {
+  /** With a request first, then seen in the window, and the quiet ones under their button. */
+  function paintServices(list, from) {
     seedServices(list.map((s) => s.name));
-    renderList(servicesBody, list, {
+    const withRequests = list.filter((s) => s.requests);
+    const quiet = list.filter((s) => isQuiet(s, from));
+    const seen = list.filter((s) => !s.requests && !quiet.includes(s));
+    // With nobody sending the button would be all the panel holds, and every card as quiet as the next.
+    const folded = withRequests.length || seen.length ? quiet : [];
+    paintCards(servicesBody, folded.length ? [...withRequests, ...seen] : [...withRequests, ...seen, ...quiet]);
+    paintCards(quietBody, folded);
+    quietToggle.textContent = count(folded.length) + ' quiet';
+    quietToggle.hidden = !folded.length;
+    paintQuiet();
+    if (!list.length) fill(servicesBody, h('div.service-card', h('span.muted', 'No service in this window.')));
+  }
+
+  function paintCards(body, list) {
+    renderList(body, list, {
       key: (s) => s.name,
       create: (s) => card(s),
       update: (node, s) => node.replaceChildren(...card(s).childNodes),
     });
-    if (!list.length) fill(servicesBody, h('div.service-card', h('span.muted', 'No service in this window.')));
+  }
+
+  function paintQuiet() {
+    quietToggle.setAttribute('aria-expanded', String(quietOpen));
+    quietBody.hidden = quietToggle.hidden || !quietOpen;
   }
 
   function card(s) {
@@ -327,7 +354,7 @@ export function render(root, ctx) {
       tall: true,
       empty: placeholder('No request in this window.'),
     }));
-    paintServices(services);
+    paintServices(services, data.window.from);
     tingles = foldTingles(data.tingles || []);
     paintTingles();
     if (feedWanted) showFeed();

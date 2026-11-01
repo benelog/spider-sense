@@ -7,7 +7,7 @@ import { pageLoader } from '../page.js';
 import { sparkline } from '../charts.js';
 import { apdexCell, ERROR_RATE_BAD } from '../buckets.js';
 import { seenColumn, durationColumn, countColumn, fitTable } from '../columns.js';
-import { rate, pct, dur, ifRequests } from '../format.js';
+import { rate, pct, dur, ifRequests, isQuiet } from '../format.js';
 
 export function render(root, ctx) {
   let rows = [];
@@ -44,8 +44,11 @@ export function render(root, ctx) {
     empty: 'No service has reported in this window.',
   };
 
+  /** The sort the viewer chose, with the services that sent nothing in the window after the rest. */
   function sorted() {
-    return rows.slice().sort(comparator(sort));
+    const { from } = api.windowFor();
+    const ordered = rows.slice().sort(comparator(sort));
+    return [...ordered.filter((s) => !isQuiet(s, from)), ...ordered.filter((s) => isQuiet(s, from))];
   }
 
   function onSort(key) {

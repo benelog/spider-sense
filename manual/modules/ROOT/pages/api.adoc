@@ -222,7 +222,7 @@ A `tingle` event is one occurrence and carries none (xref:api.adoc#events[Events
 == Services
 
 *`GET /api/services?from&to`* answers `{ "services": [ <ServiceSummary> ] }`.
-It lists every service ever seen, with zero counts and rates when nothing falls in the window, and `null` for its percentiles, its `maxMs` and its `apdex`.
+It lists every service the store knows, which is every service seen until the sweep forgets it (xref:storage.adoc#retention[Retention]), with zero counts and rates when nothing falls in the window, and `null` for its percentiles, its `maxMs` and its `apdex`.
 
 *`+GET /api/services/{name}?from&to+`* answers the service, its resource attributes and its traffic in the window.
 Every resource value is a string: a string attribute as itself, any other as its JSON text, so `process.pid` reads `"42"` and an array such as `process.command_args` reads `["/usr/bin/java","-Dnames=a, b"]`, its elements apart however many commas they hold.

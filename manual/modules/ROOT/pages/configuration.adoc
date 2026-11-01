@@ -48,7 +48,7 @@ The application starts all the same, and the misspelt key has no effect.
 
 | `spidersense.retention.hours`
 | `24`
-| Rows older than this are deleted by the sweeper.
+| Rows older than this are deleted by the sweeper, and a service that has sent nothing for twice this is forgotten (xref:storage.adoc#retention[Retention]).
 
 | `spidersense.retention.spans`
 | `1000000`

@@ -70,7 +70,10 @@ enum Table {
                     + " (SELECT 1 FROM span s WHERE s.service = d.service AND s.start_ms >= ?1)";
         }
     },
-    /** Metadata, describing a service: neither the retention nor {@code DELETE /api/data} deletes it. */
+    /**
+     * Metadata, describing a service: {@code DELETE /api/data} leaves it, and the retention
+     * deletes it only once nothing has been heard from the service ({@link Sweeper#forgetServices}).
+     */
     SERVICE("service", null, false, null);
 
     private final String sqlName;

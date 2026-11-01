@@ -12,6 +12,14 @@ export function ifRequests(row, text) {
   return row && row.requests ? text() : '-';
 }
 
+/**
+ * Whether a service sent nothing from `from` on: no request, and no span, log or metric that moved
+ * its last sighting. A worker has no request and is not quiet (pages.adoc#overview).
+ */
+export function isQuiet(service, from) {
+  return !service.requests && service.lastSeen < from;
+}
+
 /** Counts with thousands separators. */
 export function count(n) {
   if (n == null || Number.isNaN(n)) return '-';

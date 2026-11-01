@@ -25,6 +25,9 @@ import org.jspecify.annotations.Nullable;
  * of everything goes, one hour at a time and never past the span that brings the
  * count to the cap, so a cap crossed by a little costs a little.
  *
+ * <p>A service nothing has been heard from for twice the retention is forgotten last,
+ * so a test or a renamed application does not stay in every list for good.
+ *
  * <p>The cap is by rows rather than by file size because an H2 file does not
  * shrink when rows go: a size read after a delete would say the same number and
  * ask for the next hour, until nothing was left.
@@ -98,6 +101,65 @@ public final class Sweeper implements AutoCloseable {
     }
 
     /**
+     * Forgets the services with no span from {@code spansFrom} on and no sighting from
+     * {@code seenFrom} on, each {@code start} mark of theirs with them, without racing a writer.
+     *
+     * <p>Every export moves a service's {@code last_seen}, of spans, logs or metrics alike, so
+     * a service still exporting is never among them. A writer may be committing the first
+     * sighting in that long, in another process sharing the file; it locks the row it updates,
+     * so this locks the candidates and reads them again once the lock is held, as
+     * {@link #deleteOrphanSeries(Connection)} does and for the same reason.
+     *
+     * @return the number of rows deleted
+     */
+    static int forgetServices(Sql sql, long spansFrom, long seenFrom) {
+        return sql.transaction(connection -> {
+            String forgotten = "SELECT d.name FROM service d WHERE d.last_seen < ? AND NOT EXISTS"
+                    + " (SELECT 1 FROM span s WHERE s.service = d.name AND s.start_ms >= ?)";
+            int deleted = 0;
+            for (List<String> chunk : Sql.chunks(names(connection, forgotten, List.of(seenFrom, spansFrom)))) {
+                String in = Sql.placeholders(chunk.size());
+                names(connection, "SELECT name FROM service WHERE name IN (" + in + ") FOR UPDATE", chunk);
+                List<Object> stillForgotten = new ArrayList<>(List.of(seenFrom, spansFrom));
+                stillForgotten.addAll(chunk);
+                List<String> services = names(connection, forgotten + " AND d.name IN (" + in + ")", stillForgotten);
+                if (!services.isEmpty()) {
+                    deleted += deleteServices(connection, services);
+                }
+            }
+            return deleted;
+        }, "the service sweep");
+    }
+
+    private static int deleteServices(Connection connection, List<String> services) throws SQLException {
+        String in = Sql.placeholders(services.size());
+        int deleted;
+        try (PreparedStatement marks = connection.prepareStatement(
+                "DELETE FROM mark WHERE name = '" + Marks.START + "' AND service IN (" + in + ")")) {
+            Sql.bind(marks, services);
+            deleted = marks.executeUpdate();
+        }
+        try (PreparedStatement rows = connection.prepareStatement(
+                "DELETE FROM service WHERE name IN (" + in + ")")) {
+            Sql.bind(rows, services);
+            return deleted + rows.executeUpdate();
+        }
+    }
+
+    private static List<String> names(Connection connection, String select, List<?> params) throws SQLException {
+        List<String> names = new ArrayList<>();
+        try (PreparedStatement statement = connection.prepareStatement(select)) {
+            Sql.bind(statement, params);
+            try (ResultSet rs = statement.executeQuery()) {
+                while (rs.next()) {
+                    names.add(rs.getString(1));
+                }
+            }
+        }
+        return names;
+    }
+
+    /**
      * What runs one pass of deletes while the writer of this process commits no flush, so a
      * flush that recomputes the row of a trace the pass deletes cannot commit between the
      * pass's span and trace deletes ({@link Writer#withoutFlushing}).
@@ -168,10 +230,12 @@ public final class Sweeper implements AutoCloseable {
      * @return the number of rows deleted
      */
     public int sweep() {
-        long cutoff = clock.getAsLong() - retentionHours * HOUR_MS;
+        long now = clock.getAsLong();
+        long cutoff = now - retentionHours * HOUR_MS;
         int deleted = deletePass(false, cutoff);
         deleted += deleteOrphanSeries(sql);
         deleted += sweepToCap();
+        deleted += guard.run(() -> forgetServices(sql, cutoff, now - 2L * retentionHours * HOUR_MS));
         return deleted;
     }
 

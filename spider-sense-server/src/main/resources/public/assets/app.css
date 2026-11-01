@@ -614,6 +614,13 @@ details.collapsible > summary:hover { color: var(--text); }
 .service-card .sc-stats { display: flex; gap: 14px; font-size: 11px; color: var(--text-muted); }
 .service-card .sc-stats b { display: block; font-size: 13px; font-weight: 500; color: var(--text); }
 .service-card .sc-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; }
+.quiet-toggle {
+  background: none; border: 0; border-top: 1px solid var(--line); padding: 8px 14px; min-height: 32px;
+  text-align: left; font: inherit; font-size: 12px; color: var(--text-muted); cursor: pointer;
+}
+.quiet-toggle::before { content: "\25B8"; margin-right: 6px; }
+.quiet-toggle[aria-expanded="true"]::before { content: "\25BE"; }
+.quiet-toggle:hover { color: var(--text); background: var(--bg-raised); }
 
 .tingle-panel { scroll-margin-top: calc(var(--top) + var(--gap)); }
 .tingles { display: grid; grid-template-columns: minmax(0, 1fr); max-height: 420px; overflow-y: auto; }

@@ -59,6 +59,9 @@ Below 900 px the chart and the summary stack.
 
 . *Services*: one card per service, with the name, the language chip, an `embedded` chip where it applies, rps, p95, error rate, Apdex, a sparkline (inline SVG, 120×28), and a *JVM* link when the service reports JVM metrics (`hasJvm`).
 A click opens the service page.
+The cards of the services with a request in the window come first, then those of the services seen in it without one, such as a worker.
+The services that sent nothing in the window are quiet, and fold under a `2 quiet` button at the end of the panel, which opens to their cards and stays open across a refresh.
+With no service sending, nothing is folded, so the panel never holds that button alone.
 
 . *Tingles*: the feed of slow requests, slow queries and errors, newest first.
 Repeats of one service, kind and title fold into one row, so one busy statement takes one row (xref:api.adoc#tingles[Tingles]).
@@ -277,6 +280,7 @@ When no call has been traced at all, the page shows the usual sentence and the s
 `#/services` lists every service: name, language, requests, rps, error rate, Apdex, p50, p95, p99, a sparkline, and when it was last seen.
 A service with no request in the window, such as a worker or one that has gone quiet, reads `-` for rps, error rate, p50, p95 and p99, as it does for Apdex, rather than `0.0 ms` and `0.0%`.
 The Overview's service cards, the Overview's tiles and the map's service nodes follow the same rule.
+Whatever the sort, a service that sent nothing in the window comes last, as the Overview's quiet ones do.
 A row click opens the service.
 
 `+#/services/{name}+` is the page of one service, in seven parts.

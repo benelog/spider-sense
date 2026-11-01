@@ -118,6 +118,7 @@ The mark is at the earliest span start, log record or metric point of that servi
 The retention sweeper and `DELETE /api/data` spare each service's newest start mark, so it lasts as long as the process does.
 The older of two processes sharing the name loses its mark to them, and is not marked again: the writer remembers each process whose mark it has seen stored, so `--since=start` does not jump to that process's next export.
 A restart of the standalone Spider Sense they send to ends that memory: the process that exported last before it is still not marked again, since the `service` row keeps its process id and its `service.instance.id`, but another whose mark is gone is, at its next export.
+A service the sweeper has forgotten, for sending nothing for twice the retention, loses its start marks with its row (xref:storage.adoc#retention[Retention]), and its next export marks a start again.
 
 A service that reports no `process.pid` gets no start mark.
 The Java agent always reports one, so every application under `-javaagent:spider-sense.jar` has a start mark from its first export on.

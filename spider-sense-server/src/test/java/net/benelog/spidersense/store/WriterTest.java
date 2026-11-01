@@ -544,6 +544,36 @@ class WriterTest {
         database.close();
     }
 
+    /**
+     * The sweep of another process finds a service silent for twice the retention while a flush
+     * here commits its first sighting in that long. It must wait for that flush and keep the
+     * service: H2 does not read a delete's condition again after waiting for the row.
+     */
+    @Test
+    void theServiceSweepWaitsForAFlushSightingTheService() throws Exception {
+        Database database = Database.open(fileUrl(), dir.resolve("sense.mv.db"));
+        database.sql().update("INSERT INTO service (name, language, pid, first_seen, last_seen, resource)"
+                + " VALUES ('orders', 'java', 1, 1, 1, '{}')", List.of());
+        try (java.sql.Connection flush = database.sql().connection()) {
+            flush.setAutoCommit(false);
+            try (java.sql.PreparedStatement update = flush.prepareStatement(
+                    "UPDATE service SET last_seen = ? WHERE name = 'orders'")) {
+                update.setLong(1, AT);
+                update.executeUpdate();
+            }
+
+            var sweep = java.util.concurrent.CompletableFuture.supplyAsync(
+                    () -> Sweeper.forgetServices(database.sql(), AT - 1_000, AT - 1_000));
+            LockWaits.awaitBlocked(database.sql(), 1);
+            assertThat(sweep).as("the sweep waits for the flush's lock").isNotDone();
+            flush.commit();
+            assertThat(sweep.get(10, java.util.concurrent.TimeUnit.SECONDS)).isZero();
+        }
+
+        assertThat(database.sql().count("SELECT COUNT(*) FROM service", List.of())).isEqualTo(1);
+        database.close();
+    }
+
     // --- DELETE /api/data ------------------------------------------------------------
 
     /**

@@ -312,6 +312,95 @@ class SweeperTest {
                 .containsExactly("pid 2", "pid 3");
     }
 
+    private void service(String name, long lastSeen) {
+        store.sql().update("INSERT INTO service (name, language, pid, first_seen, last_seen, resource)"
+                + " VALUES (?, 'java', 1, ?, ?, '{}')", List.of(name, lastSeen, lastSeen));
+    }
+
+    private List<String> services() {
+        return store.sql().query("SELECT name FROM service ORDER BY name", List.of(), rs -> rs.getString(1));
+    }
+
+    private List<String> startMarkServices() {
+        return store.sql().query("SELECT service FROM mark WHERE name = ? ORDER BY service", List.of(Marks.START),
+                rs -> rs.getString(1));
+    }
+
+    private void sweepWithRetention24() {
+        new Sweeper(store.sql(), 24, 0, () -> NOW).sweep();
+    }
+
+    /**
+     * A service with no span inside the retention, not seen for twice the retention, goes with
+     * its start mark; one a millisecond younger stays, and a mark a person tied to it goes by age.
+     */
+    @Test
+    void aServiceSeenByNothingForTwiceTheRetentionIsForgottenWithItsStartMark() {
+        long twice = NOW - 48 * HOUR;
+        service("gone", twice - 1);
+        service("kept", twice);
+        TestStore.startMark(store.sql(), "gone", "pid 1", twice - HOUR);
+        TestStore.startMark(store.sql(), "gone", "pid 2", twice - 1);
+        TestStore.startMark(store.sql(), "kept", "pid 3", twice);
+        store.marks().create("before", "gone", null, NOW - HOUR);
+
+        sweepWithRetention24();
+
+        assertThat(services()).containsExactly("kept");
+        assertThat(startMarkServices()).containsExactly("kept");
+        assertThat(store.marks().list(50)).extracting(Marks.Mark::name).contains("before");
+    }
+
+    /** A span inside the retention keeps a service whatever its row says, as it does a catalog. */
+    @Test
+    void aSpanInsideTheRetentionKeepsTheService() {
+        decoder.ingest(Otlp.traces(Otlp.service("orders"), Otlp.span("%032x".formatted(1), "%016x".formatted(1),
+                "GET /orders", Span.SpanKind.SPAN_KIND_SERVER, NOW - 24 * HOUR, 5)));
+        store.writer().awaitIdle(10_000);
+        store.sql().update("UPDATE service SET last_seen = ?", List.of(NOW - 72 * HOUR));
+        TestStore.startMark(store.sql(), "orders", "pid 1", NOW - 72 * HOUR);
+
+        sweepWithRetention24();
+
+        assertThat(services()).containsExactly("orders");
+        assertThat(startMarkServices()).containsExactly("orders");
+
+        store.sql().update("DELETE FROM span", List.of());
+        sweepWithRetention24();
+
+        assertThat(services()).isEmpty();
+    }
+
+    /** Spans are not the only sign of life: an export of metrics or of logs alone moves {@code last_seen}. */
+    @Test
+    void aServiceThatOnlyExportsMetricsOrLogsCountsAsSeen() {
+        long old = NOW - 72 * HOUR;
+        service("logger", old);
+        service("worker", old);
+        TestStore.startMark(store.sql(), "logger", "pid 1", old);
+        TestStore.startMark(store.sql(), "worker", "pid 2", old);
+
+        decoder.ingest(Otlp.gauge(Otlp.service("worker"), "jvm.memory.used", "By", NOW, 1));
+        decoder.ingest(Otlp.logs(Otlp.service("logger"), "orders.Web", Otlp.log(NOW, 9, "served", "", "")));
+        store.writer().awaitIdle(10_000);
+        sweepWithRetention24();
+
+        assertThat(services()).containsExactly("logger", "worker");
+        assertThat(startMarkServices()).containsExactly("logger", "worker");
+    }
+
+    /** It takes twice the retention: a service resting for longer than one day of it stays, spans gone or not. */
+    @Test
+    void aServiceSeenInsideTwiceTheRetentionStaysThoughItsSpansAreGone() {
+        service("resting", NOW - 47 * HOUR);
+        TestStore.startMark(store.sql(), "resting", "pid 1", NOW - 47 * HOUR);
+
+        sweepWithRetention24();
+
+        assertThat(services()).containsExactly("resting");
+        assertThat(startMarkServices()).containsExactly("resting");
+    }
+
     /** The retention keeps what is exactly as old as it, and takes what is a millisecond older. */
     @Test
     void theRetentionCutoffIsExact() {

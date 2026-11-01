@@ -424,6 +424,11 @@ Each service's newest `start` mark is spared: the writer inserts one only for a 
 The older of two processes sharing a service name loses its own start mark that way, and the writer, which remembers each process whose mark it has found stored, does not mark it again at its next export, which would move `since=start` to that moment.
 That memory ends with the writer's process.
 After a restart of it, such as of the standalone Spider Sense both processes send to, the process of the service's last export is still not new, since the `service` row keeps its process id and the flush that wrote the row marked it; another process sharing the name whose mark is gone is marked again at its next export.
+The sweep forgets a service last, so a test, a renamed application or a mistaken `otel.service.name` does not stay in every list for good.
+A service goes once it has no span inside the retention and its `last_seen` is older than twice the retention, and each of its `start` marks goes with the row.
+Every export moves `last_seen`, of spans, of logs and of metrics alike, so nothing above stops holding for a service that still runs: an application under the Java agent exports its JVM metrics however quiet it is.
+A flush of another process may be committing the service's first sighting in that long, so the sweep locks the rows it found and reads them again before it deletes, as it does for `metric_series`.
+A service back after that is a new one: its first export inserts its row and a `start` mark, whatever the writer remembered of its process, and the row names a first sighting of that moment.
 `DELETE /api/data` runs the same deletes without the time bound, and empties `ack`, acknowledgements and resolutions alike.
 It runs them in one transaction, after the writer of its process has flushed what was queued and while that writer flushes nothing else.
 A flush between two of the deletes would otherwise keep its spans and lose its `trace` rows.

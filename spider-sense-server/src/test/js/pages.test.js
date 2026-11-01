@@ -858,6 +858,60 @@ test('the Overview opened by the tingles entry shows the feed when it has painte
   instance.destroy();
 });
 
+/** Three services of a window that starts at `from`: a web one, a worker and one long gone, in name order. */
+const cardsOf = (body, from) => [
+  { ...body.services[0], name: 'a-gone', requests: 0, lastSeen: from - 1 },
+  { ...body.services[0], name: 'b-web', requests: 3, lastSeen: from + 5000 },
+  { ...body.services[0], name: 'c-worker', requests: 0, lastSeen: from + 5000 },
+  { ...body.services[0], name: 'd-web', requests: 1, lastSeen: from + 5000 },
+];
+
+test('the Overview lists the services with a request first and folds the quiet ones under n quiet, which stays open across a refresh (pages.adoc#overview)', async () => {
+  await withAnswer('/api/overview', (body) => ({ ...body, services: cardsOf(body, body.window.from) }), async () => {
+    const { root, instance } = await visit('overview');
+    const names = () => root.querySelectorAll('.service-cards').map((list) => (list.hidden ? [] : list.querySelectorAll('.sc-name').map((n) => n.textContent)));
+    const toggle = root.querySelector('.quiet-toggle');
+    assert.deepEqual(names(), [['b-web', 'd-web', 'c-worker'], []], 'a worker seen in the window is no quiet service');
+    assert.equal(toggle.textContent, '1 quiet');
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+    toggle.click();
+    assert.deepEqual(names(), [['b-web', 'd-web', 'c-worker'], ['a-gone']]);
+    assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+    instance.refresh();
+    await settle(80);
+    assert.deepEqual(names(), [['b-web', 'd-web', 'c-worker'], ['a-gone']]);
+    toggle.click();
+    assert.deepEqual(names(), [['b-web', 'd-web', 'c-worker'], []]);
+    instance.destroy();
+  });
+});
+
+test('with nobody sending the Overview lists every card and folds nothing (pages.adoc#overview)', async () => {
+  await withAnswer('/api/overview', (body) => ({
+    ...body, services: body.services.map((s) => ({ ...s, requests: 0, lastSeen: body.window.from - 1 })),
+  }), async () => {
+    const { root, instance } = await visit('overview');
+    assert.ok(root.querySelectorAll('.service-card').length > 0);
+    assert.equal(root.querySelector('.quiet-toggle').hidden, true);
+    instance.destroy();
+  });
+});
+
+test('the Services page keeps its columns and sorts a quiet service last, whatever the sort (pages.adoc#services)', async () => {
+  await withAnswer('/api/services', (body) => ({ ...body, services: cardsOf(body, api.windowFor().from) }), async () => {
+    const { root, instance } = await visit('services');
+    const names = () => root.querySelectorAll('tbody tr').map((r) => r.querySelector('b').textContent);
+    assert.deepEqual(names(), ['b-web', 'd-web', 'c-worker', 'a-gone']);
+    assert.equal(root.querySelectorAll('th').length, 11, 'every column stays');
+    const sortByName = () => root.querySelectorAll('th button').find((b) => b.textContent.startsWith('Service')).click();
+    sortByName();
+    assert.deepEqual(names(), ['d-web', 'c-worker', 'b-web', 'a-gone'], 'a sort by name leaves it last');
+    sortByName();
+    assert.deepEqual(names(), ['b-web', 'c-worker', 'd-web', 'a-gone'], 'either way');
+    instance.destroy();
+  });
+});
+
 test('the Overview shows the empty state only before anything has arrived', async () => {
   await withAnswer('/api/findings', () => ({ findings: [] }), () => withAnswer('/api/overview', (body) => ({
     ...body, totals: { requests: 0, histogram: [0, 0, 0, 0, 0] }, services: [], tingles: [],

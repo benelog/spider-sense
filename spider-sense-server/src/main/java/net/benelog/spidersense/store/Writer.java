@@ -742,7 +742,9 @@ public final class Writer implements AutoCloseable {
      * service's newest start mark, so the older of two processes sharing the name
      * loses its own, and a mark written again at its next export would move
      * {@code since=start} to that moment. Only a found mark is remembered, never one
-     * this flush inserts, since the flush may yet roll back.
+     * this flush inserts, since the flush may yet roll back. The memory holds for as long
+     * as the service has a row: a sweep, of any process sharing the file, that forgot the
+     * service took its marks too, and a service back from that is new to the store.
      *
      * <p>That memory ends with the writer, so a restart of the standalone Spider Sense
      * both processes send to would forget it. The process of the service's last
@@ -759,7 +761,10 @@ public final class Writer implements AutoCloseable {
                 instance == null ? "pid " + pid : "pid " + pid + " instance " + instance);
         String marked = mark.storedService() + "\0" + mark.storedNote();
         if (markedStarts.contains(marked)) {
-            return;
+            if (hasRow(connection, service.name())) {
+                return;
+            }
+            markedStarts.remove(marked);
         }
         try (PreparedStatement select = connection.prepareStatement(
                 "SELECT COUNT(*) FROM mark WHERE name = ? AND service = ? AND note = ?")) {
@@ -781,6 +786,15 @@ public final class Writer implements AutoCloseable {
         try (PreparedStatement insert = connection.prepareStatement(MarkRow.INSERT)) {
             mark.bind(insert);
             insert.executeUpdate();
+        }
+    }
+
+    private static boolean hasRow(Connection connection, String service) throws SQLException {
+        try (PreparedStatement select = connection.prepareStatement("SELECT 1 FROM service WHERE name = ?")) {
+            select.setString(1, service);
+            try (ResultSet rs = select.executeQuery()) {
+                return rs.next();
+            }
         }
     }
 
