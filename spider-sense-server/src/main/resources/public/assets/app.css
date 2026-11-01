@@ -663,6 +663,11 @@ a.hist-link:hover .hist-label { color: var(--text); }
 .hist.compact .hist-track { height: 28px; }
 .hist.compact .hist-count, .hist.compact .hist-label { display: none; }
 .hist-empty { padding: 0 4px; }
+/* The Overview's Response summary: the bars take the height the chart beside it gives the panel. */
+.summary-panel { grid-template-rows: auto minmax(0, 1fr); align-content: stretch; }
+.summary-body { display: flex; flex-direction: column; justify-content: center; min-height: 0; }
+.hist-tall { flex: 1; align-items: stretch; }
+.hist-tall .hist-track { height: auto; min-height: 72px; }
 
 /* ---------- service map ---------- */
 

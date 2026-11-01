@@ -79,8 +79,8 @@ export function render(root, ctx) {
   const statsRow = h('div.stat-row', h('div.stat', h('div.stat-caption', 'Loading')));
   const modeSwitch = chartModeSwitch('requests', () => paintChart(lastSeries));
   const chart = chartBox({ title: 'Throughput and latency', actions: modeSwitch });
-  const summaryBody = h('div');
-  const summaryPanel = panel({ title: 'Response summary' }, summaryBody);
+  const summaryBody = h('div.summary-body');
+  const summaryPanel = panel({ title: 'Response summary', class: 'summary-panel' }, summaryBody);
   const chartRow = h('div.grid-2-1', chart.node, summaryPanel);
   // The findings answer on their own time, often after the rest (pages.adoc#overview).
   const findingsBody = h('div.findings', findingsSkeleton());
@@ -324,6 +324,8 @@ export function render(root, ctx) {
     paintChart(data.series || {});
     fill(summaryBody, histogramBars((data.totals || {}).histogram, {
       href: (i) => router.href('/traces', { ...api.sharedQuery(), ...bucketFilter(i) }),
+      tall: true,
+      empty: placeholder('No request in this window.'),
     }));
     paintServices(services);
     tingles = foldTingles(data.tingles || []);

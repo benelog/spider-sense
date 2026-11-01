@@ -49,7 +49,9 @@ Requests draws the requests per time bucket as bars in the silk grey, with the e
 Load splits the same bars into the four response-time buckets, stacked bottom-up in the bucket colours, with the errors on top in `--err`.
 In both, p95 is a line on a second y-axis in the accent colour.
 Beside the chart, one third of the width, the *Response summary* draws five vertical bars, one per response-time bucket and one for errors, in the bucket colours, with the count above each bar and the label beneath.
+The bars take the height of the panel, which the chart sets.
 The tallest bar sets the scale, and a tooltip gives each bar's share.
+With no request in the window the panel says `No request in this window.`
 Each bar is a link to the Traces page filtered to it: `status=ok` with `minMs` and `maxMs` set to the bucket's bounds for a response-time bucket, `minMs` open as the bucket's lower bound is, and `status=error` for the error bar.
 The bars count requests, so the link carries `by=entry`, and the list holds the traces with a request in the bar (xref:api.adoc#traces[Traces]).
 The bars are labelled from the bucket bounds, `≤125 ms`, `≤500 ms`, `≤2 s`, `>2 s`, and `error`, and they keep those colours wherever a histogram or a load chart appears (xref:ui.adoc#response-buckets[Response-time buckets]).
@@ -75,7 +77,7 @@ With Live on, a new tingle folds into its row, which moves to the top with its c
 With Live off the feed stays as the page loaded it, as the tiles and the chart do, and only the badge on the sidebar's tingles entry counts the new ones.
 
 Before any service has sent anything, the page shows the logo large, one sentence, and the content of the xref:ui.adoc#dialogs[How to send data] dialog inline: the `-javaagent` line, the `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_PROTOCOL` pair, and a `curl` for OTLP/JSON.
-Once a service is known, the page shows its five parts even when the window holds no request, as for a worker whose jobs are not entry spans: the tiles that need a request read `-`, the chart stays empty, and the findings, services and tingles are listed as usual.
+Once a service is known, the page shows its five parts even when the window holds no request, as for a worker whose jobs are not entry spans: the tiles that need a request read `-`, the chart stays empty, the Response summary says so in words, and the findings, services and tingles are listed as usual.
 
 [#findings]
 == Findings

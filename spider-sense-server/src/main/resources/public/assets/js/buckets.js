@@ -99,20 +99,22 @@ export function bucketFilter(i, status = api.state.status) {
 /**
  * The response summary: five vertical bars in the bucket colours, the count above
  * each and the label beneath. `compact` is the 120x28 form for a header, with the
- * counts and the labels in the title instead. With `href(i)` each bar is a link.
+ * counts and the labels in the title instead. With `href(i)` each bar is a link, with
+ * `tall` the bars take the height of a `.summary-body` around them, and `empty` is what
+ * stands in for them with nothing to draw, by default a dash.
  */
 export function histogramBars(histogram, opts = {}) {
   const values = (histogram || []).slice(0, 5);
   while (values.length < 5) values.push(0);
   const total = values.reduce((a, b) => a + (b || 0), 0);
-  if (!total) return h('span.muted.hist-empty', '-');
+  if (!total) return opts.empty || h('span.muted.hist-empty', '-');
   const labels = bucketLabels();
   const colors = bucketVars();
   const max = Math.max(...values.map((v) => v || 0), 1);
   const title = histogramTitle(values);
   const linked = !opts.compact && typeof opts.href === 'function';
   return h('div.hist', {
-    class: opts.compact ? 'compact' : null,
+    class: [opts.compact ? 'compact' : null, opts.tall ? 'hist-tall' : null],
     title: opts.compact ? title : null,
     // Links inside an image would be hidden from a screen reader, so linked bars are a group.
     role: linked ? 'group' : 'img',

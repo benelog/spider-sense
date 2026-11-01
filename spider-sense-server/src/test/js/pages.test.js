@@ -576,7 +576,8 @@ test('the Overview shows a worker\'s findings, services and tingles though it ha
     assert.equal(root.querySelectorAll('.empty-state').length, 0, 'no empty state while there is something to show');
     assert.ok(root.querySelectorAll('.service-card').length > 0, 'the service cards');
     assert.equal(root.querySelectorAll('.tingle').length, 1, 'the tingle');
-    assert.equal(root.querySelector('.hist-empty').textContent, '-', 'the Response summary says -');
+    assert.equal(root.querySelector('.summary-body').textContent, 'No request in this window.', 'the Response summary says so');
+    assert.equal(root.querySelector('.hist-empty'), null, 'in place of a lone dash');
     const tiles = Object.fromEntries(root.querySelectorAll('.stat').map((t) => [t.querySelector('.stat-caption').textContent, t.querySelector('.stat-number').textContent]));
     assert.equal(tiles['error rate'], '-', 'no error rate without a request');
     assert.equal(tiles['requests per second'], '-', 'no rate without a request');
@@ -1012,6 +1013,17 @@ test('a findings failure takes the reserved height off, so the error box is not 
     globalThis.localStorage = storage;
     delete globalThis.innerWidth;
   }
+});
+
+test('only the Overview\'s Response summary is tall and words its emptiness: the Map drawer and the compact forms keep theirs (pages.adoc#overview)', async () => {
+  const { histogramBars } = await import(JS + 'buckets.js');
+  assert.equal(histogramBars([0, 0, 0, 0, 0]).textContent, '-');
+  assert.equal(histogramBars(null, { compact: true }).textContent, '-');
+  assert.equal(histogramBars([1, 0, 0, 0, 0]).className, 'hist');
+  assert.equal(histogramBars([1, 0, 0, 0, 0], { compact: true }).className, 'hist compact');
+  const { root, instance } = await visit('overview');
+  assert.equal(root.querySelector('.summary-panel .summary-body .hist').className, 'hist hist-tall');
+  instance.destroy();
 });
 
 test('the Overview\'s tiles and Response summary bars link to the pages behind them (pages.adoc#overview)', async () => {
