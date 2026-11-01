@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.IntSupplier;
 import java.util.function.LongSupplier;
 
+import org.h2.api.ErrorCode;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -669,21 +670,47 @@ public final class Writer implements AutoCloseable {
         for (Batch.Sighting sighting : sightings.values()) {
             ServiceRow row = ServiceRow.of(sighting);
             ServiceRow last = storedRow(connection, row.name());
-            boolean found;
-            try (PreparedStatement update = connection.prepareStatement(ServiceRow.UPDATE)) {
-                row.bindUpdate(update);
-                found = update.executeUpdate() > 0;
-            }
+            boolean found = updateService(connection, row);
             if (!found) {
-                try (PreparedStatement insert = connection.prepareStatement(ServiceRow.INSERT)) {
-                    row.bindInsert(insert);
-                    insert.executeUpdate();
+                if (insertService(connection, row)) {
+                    inserted.add(sighting);
+                } else {
+                    last = storedRow(connection, row.name());
+                    found = updateService(connection, row);
                 }
-                inserted.add(sighting);
             }
             markRestart(connection, row, found ? last : null, instanceOf(sighting), startOf(batches, sighting));
         }
         return inserted;
+    }
+
+    /** Whether {@code row} found a stored row of its service to update. */
+    private static boolean updateService(Connection connection, ServiceRow row) throws SQLException {
+        try (PreparedStatement update = connection.prepareStatement(ServiceRow.UPDATE)) {
+            row.bindUpdate(update);
+            return update.executeUpdate() > 0;
+        }
+    }
+
+    /**
+     * Inserts {@code row}, unless another process sharing the file got there first.
+     * Both found no row for a service new to the file, and this insert waited for the
+     * other's commit and then met the primary key. H2 undoes that statement alone, so
+     * the transaction goes on with what it has written, and the row to update is there.
+     *
+     * @return whether the row is this flush's, false when the other process's stands
+     */
+    private static boolean insertService(Connection connection, ServiceRow row) throws SQLException {
+        try (PreparedStatement insert = connection.prepareStatement(ServiceRow.INSERT)) {
+            row.bindInsert(insert);
+            insert.executeUpdate();
+            return true;
+        } catch (SQLException e) {
+            if (e.getErrorCode() == ErrorCode.DUPLICATE_KEY_1) {
+                return false;
+            }
+            throw e;
+        }
     }
 
     private static @Nullable ServiceRow storedRow(Connection connection, String service) throws SQLException {

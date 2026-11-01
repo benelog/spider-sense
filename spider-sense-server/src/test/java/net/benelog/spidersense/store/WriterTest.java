@@ -512,6 +512,44 @@ class WriterTest {
     }
 
     /**
+     * Two processes sharing the file find no row for a service new to it, and the other
+     * one commits its insert first. The insert here waits for that commit and fails on the
+     * primary key. The batch must be stored all the same, over the row the other process
+     * wrote, whose {@code first_seen} stays, and this process still gets its start mark.
+     */
+    @Test
+    void aFlushThatLosesTheInsertOfANewServiceStoresItsBatch() throws Exception {
+        Database database = Database.open(fileUrl(), dir.resolve("sense.mv.db"));
+        Writer writer = writer(database);
+        writer.submit(decoder.ingest(Otlp.traces(
+                Otlp.resource(Otlp.attr("service.name", "orders"), Otlp.attr("process.pid", 200L)),
+                Otlp.span("%032x".formatted(1), "%016x".formatted(1), "GET /orders",
+                        Span.SpanKind.SPAN_KIND_SERVER, AT, 5))));
+
+        try (java.sql.Connection other = database.sql().connection()) {
+            other.setAutoCommit(false);
+            try (java.sql.PreparedStatement insert = other.prepareStatement(
+                    "INSERT INTO service (name, language, pid, first_seen, last_seen, resource)"
+                            + " VALUES ('orders', 'java', 100, 1, 1, '{}')")) {
+                insert.executeUpdate();
+            }
+
+            var flush = java.util.concurrent.CompletableFuture.runAsync(writer::flushNow);
+            LockWaits.awaitRunning(database.sql(), "INSERT INTO service");
+            assertThat(flush).as("the insert waits for the other process's commit").isNotDone();
+            other.commit();
+            flush.get(10, java.util.concurrent.TimeUnit.SECONDS);
+        }
+
+        assertThat(writer.droppedBatches()).isZero();
+        assertThat(database.sql().count("SELECT COUNT(*) FROM span", List.of())).isEqualTo(1);
+        assertThat(database.sql().query("SELECT pid, first_seen FROM service WHERE name = 'orders'", List.of(),
+                rs -> rs.getLong(1) + "/" + rs.getLong(2))).containsExactly("200/1");
+        assertThat(startNotes(database)).containsExactly("pid 200");
+        database.close();
+    }
+
+    /**
      * The orphan sweep, in this process or another, runs while a flush adds the
      * first points of a series that has none committed. It must wait for that
      * flush and keep the series, not delete it under the uncommitted points.

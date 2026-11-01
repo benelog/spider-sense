@@ -276,6 +276,9 @@ Another process sharing the file may be flushing the other half of the same trac
 It then publishes the tingles the flush inserted, and its counts, to the SSE stream, so a tingle the copy of an export raised again is not published again either.
 It also publishes a `service` event for each service whose row the flush inserted, after the commit, so `/api/services` lists the service by the time the event arrives.
 The `service` row is merged on every flush that carries the service.
+It is updated, and inserted only when the update found none, because a `MERGE` would overwrite `first_seen`.
+Two processes sharing the file can both find no row for a service new to it.
+The second insert then waits for the first one's commit and fails on the primary key, and the writer updates the row that commit left, in the same transaction, so `first_seen` stays and no batch is lost.
 When the sighting comes from a process that no `start` mark of that service names yet, the writer also inserts a `mark` named `start` for that service with the note `pid <pid> instance <service.instance.id>`, or `pid <pid>` when the resource has no `service.instance.id` (xref:marks-and-compare.adoc#start-marks[Automatic start marks]).
 It compares with the marks rather than with the one `pid` the `service` row stores, because two processes may export one service name at once, an application and its tests or two instances of one application, and each export of the other would otherwise insert a mark.
 It reads the marks after it has written the row, in the same transaction, so that the lock on the row orders them with the sweep that forgets a service (<<retention,Retention>>).
