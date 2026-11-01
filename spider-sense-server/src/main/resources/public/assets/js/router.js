@@ -127,10 +127,17 @@ export function replace(path, query = {}) {
 /**
  * Change only the query of the current route. An empty value removes its key, and so does a value
  * equal to its entry in `defaults`: a URL names only what differs from the page's defaults.
+ * With `quiet` the hash only records what the page has already applied on the client, so the
+ * route does not run and nothing is asked of the server.
  */
-export function setQuery(patch, { defaults = {} } = {}) {
+export function setQuery(patch, { defaults = {}, quiet = false } = {}) {
   const query = { ...current.query };
   for (const [k, v] of Object.entries(patch)) query[k] = k in defaults && v === defaults[k] ? '' : v;
+  if (quiet) {
+    current = { ...current, query: compactQuery(query) };
+    history.replaceState(null, '', href(current.path, current.query));
+    return;
+  }
   replace(current.path, compactQuery(query));
 }
 

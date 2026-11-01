@@ -3,13 +3,13 @@
 
 import * as api from '../api.js';
 import * as router from '../router.js';
-import { h, fill, panel, table, chip, serviceChip, copyBlock, spinner, noDataYet, formDialog, errorText, toast, breakdownBar, breakdownLead, BREAKDOWN_BUCKETS } from '../ui.js';
+import { h, fill, panel, table, chip, serviceChip, copyBlock, spinner, noDataYet, formDialog, errorText, toast, breakdownBar, breakdownLead, renderList, BREAKDOWN_BUCKETS } from '../ui.js';
 import { formatSql, storedSql } from '../sql.js';
 import { count, counted, dur, rate, pct, apdex, bytes, time, bothTimes, truncate, shortId } from '../format.js';
 import { codeFrames } from '../frames.js';
 import { copyButtons, cliLine } from '../copyas.js';
 import { pageLoader } from '../page.js';
-import { severityDot, kindChip, findingTarget, queryTarget, schemaLines } from '../widgets.js';
+import { severityDot, kindChip, kindLabel, KINDS, findingTarget, queryTarget, schemaLines } from '../widgets.js';
 
 /** The dot and the word, so the severity is not carried by colour alone. */
 export function severityMark(severity) {
@@ -52,6 +52,58 @@ const STATE_TITLE = {
 export function stateChip(state) {
   if (!state) return null;
   return chip(state, { class: 'chip-state state-' + state, title: STATE_TITLE[state] || state });
+}
+
+/**
+ * The groups of chips above the table (pages.adoc#findings). `key` is the group's key in the hash
+ * query, `of` a finding's value in it, and `order` keeps each chip in its place as the counts
+ * move; a value it does not name, as a newer server's kind would be, comes after those it does.
+ */
+const FACETS = [
+  {
+    key: 'severity', label: 'Severity', of: (f) => f.severity || 'low', order: ['high', 'medium', 'low'],
+    content: (value) => [severityDot(value), value], title: (value) => value + ' severity',
+  },
+  {
+    key: 'state', label: 'State', of: (f) => f.state, order: ['regressed', 'new', 'ongoing'],
+    content: (value) => value, title: (value) => STATE_TITLE[value] || value,
+  },
+  { key: 'kind', label: 'Kind', of: (f) => f.kind, order: KINDS, content: kindLabel, title: (value) => value, cls: 'chip-kind' },
+];
+
+/** What a hash query asks to see: each group's pressed values, and whether set-aside findings are left out. */
+export function filtersOf(query) {
+  const q = query || {};
+  return {
+    pressed: Object.fromEntries(FACETS.map(({ key }) => [key, new Set(String(q[key] || '').split(',').filter(Boolean))])),
+    hideAcked: q.hideAcked === '1',
+  };
+}
+
+/** Those filters as hash query keys, an empty value removing its key. */
+export function filterQuery({ pressed, hideAcked }) {
+  return { ...Object.fromEntries(FACETS.map(({ key }) => [key, [...pressed[key]].join(',')])), hideAcked: hideAcked ? '1' : '' };
+}
+
+/** Whether a finding stays: one of the pressed values of every group with a chip pressed. */
+export function passes(finding, { pressed, hideAcked }) {
+  if (hideAcked && isSetAside(finding)) return false;
+  return FACETS.every(({ key, of }) => !pressed[key].size || pressed[key].has(of(finding)));
+}
+
+/**
+ * A group's chips as `{ value, n }`, `n` counted over `rows`. A pressed value no row holds keeps
+ * its chip, at 0, or a link naming it would leave a filter nothing on the page can release.
+ */
+function chipsOf({ of, order }, rows, pressed) {
+  const counts = new Map();
+  for (const finding of rows) {
+    const value = of(finding);
+    if (value) counts.set(value, (counts.get(value) || 0) + 1);
+  }
+  const values = new Set([...counts.keys(), ...pressed]);
+  return [...order.filter((value) => values.has(value)), ...[...values].filter((value) => !order.includes(value)).sort()]
+    .map((value) => ({ value, n: counts.get(value) || 0 }));
 }
 
 /**
@@ -352,24 +404,89 @@ export function render(root, ctx) {
   let rows = [];
   let listWindow = null;
   let node = null;
+  // The position in the whole list, which a filter leaves as it is.
+  let ranks = new Map();
   // The open rows, kept across a table rebuilt after an error or an empty window.
   const expanded = new Set();
+  const filters = filtersOf(ctx.query());
 
   const body = h('div', spinner());
   // The limit cut the list: say so, as the CLI's `20 of 54 findings` does (pages.adoc#findings).
   const cutNote = h('div.panel-note', { style: { borderTop: 'none', borderBottom: '1px solid var(--line)' } });
   cutNote.hidden = true;
-  root.appendChild(panel({ title: 'Findings' }, cutNote, body));
+  const groups = FACETS.map((facet) => ({ facet, chips: h('span.f-chips') }));
+  const asideCount = h('span.f-chip-count');
+  const asideToggle = h('button.chip.f-chip', {
+    type: 'button',
+    title: 'Leave out the acknowledged findings, and the resolved ones that have not come back',
+    onclick: () => { filters.hideAcked = !filters.hideAcked; filtersChanged(); },
+  }, 'Hide acknowledged and resolved', asideCount);
+  const [severityGroup, stateGroup, kindGroup] = groups.map(({ facet, chips }) => h('div.f-facet',
+    { role: 'group', 'aria-label': facet.label }, h('span.f-facet-name', facet.label), chips));
+  // In the order of the table's columns, the toggle before the kinds, the long group, which take the last line.
+  const filterBar = h('div.querybar.f-filters', severityGroup, stateGroup, asideToggle, kindGroup);
+  filterBar.hidden = true;
+  root.appendChild(panel({ title: 'Findings' }, cutNote, filterBar, body));
 
   function paintCut(total) {
     cutNote.hidden = !(total > rows.length);
     cutNote.textContent = cutNote.hidden ? ''
       : count(rows.length) + ' of ' + count(total) + ' findings; '
-        + (api.state.service ? 'a shorter range' : 'a service or a shorter range') + ' shows the rest.';
+        + (api.state.service ? 'a shorter range' : 'a service or a shorter range') + ' shows the rest. '
+        + 'The counts are over these ' + count(rows.length) + '.';
+  }
+
+  /** One chip of a group. Its value stays; paintChip gives it its count and its pressed state. */
+  function filterChip(facet, value) {
+    const pressed = filters.pressed[facet.key];
+    return h('button.chip.f-chip', {
+      class: facet.cls,
+      type: 'button',
+      title: facet.title(value),
+      onclick: () => {
+        if (pressed.has(value)) pressed.delete(value); else pressed.add(value);
+        filtersChanged();
+      },
+    }, facet.content(value), h('span.f-chip-count'));
+  }
+
+  function paintChip(chipNode, pressed, { value, n }) {
+    chipNode.setAttribute('aria-pressed', String(pressed.has(value)));
+    chipNode.querySelector('.f-chip-count').textContent = count(n);
+    return chipNode;
+  }
+
+  function paintFilters() {
+    filterBar.hidden = !rows.length;
+    for (const { facet, chips } of groups) {
+      const pressed = filters.pressed[facet.key];
+      renderList(chips, chipsOf(facet, rows, pressed), {
+        key: (c) => c.value,
+        create: (c) => paintChip(filterChip(facet, c.value), pressed, c),
+        update: (chipNode, c) => paintChip(chipNode, pressed, c),
+      });
+    }
+    asideToggle.setAttribute('aria-pressed', String(filters.hideAcked));
+    asideCount.textContent = count(rows.filter(isSetAside).length);
+  }
+
+  /** A chip was pressed: the rows are on the client already, so the hash only records it. */
+  function filtersChanged() {
+    router.setQuery(filterQuery(filters), { quiet: true });
+    paintFilters();
+    paint();
+  }
+
+  function clearFilters() {
+    for (const pressed of Object.values(filters.pressed)) pressed.clear();
+    filters.hideAcked = false;
+    filtersChanged();
+    // The button that was pressed went with the row it stood in.
+    filterBar.querySelector('button').focus();
   }
 
   const columns = [
-    { key: 'n', label: '#', sortable: false, width: '36px', render: (f, i) => h('span.muted', String(i + 1)) },
+    { key: 'n', label: '#', sortable: false, width: '36px', render: (f) => h('span.muted', String(ranks.get(f.id))) },
     { key: 'severity', label: 'Severity', sortable: false, width: '96px', render: (f) => severityCell(f) },
     { key: 'state', label: 'State', sortable: false, width: '96px', render: (f) => stateChip(f.state) },
     { key: 'kind', label: 'Kind', sortable: false, width: '112px', render: (f) => kindChip(f.kind) },
@@ -397,19 +514,23 @@ export function render(root, ctx) {
         detailKey: evidenceSignature,
         detailClass: 'f-detail',
         expanded,
-        empty: () => 'Nothing worth fixing ' + windowName() + '.',
+        empty: () => (rows.length
+          ? ['No finding matches these filters. ', h('button.link-btn', { type: 'button', onclick: clearFilters }, 'Clear the filters')]
+          : 'Nothing worth fixing ' + windowName() + '.'),
       });
       fill(body, node);
     }
-    node.setRows(rows);
+    node.setRows(rows.filter((f) => passes(f, filters)));
   }
 
   const loader = pageLoader({
     fetch: () => api.findings({ limit: 100 }),
     paint: (res) => {
       rows = res.findings || [];
+      ranks = new Map(rows.map((f, i) => [f.id, i + 1]));
       listWindow = res.window || api.windowFor();
       paintCut(res.total);
+      paintFilters();
       if (!rows.length && !res.requests) {
         node = null;
         fill(body, noDataYet(((api.state.status || {}).counts || {}).spans
@@ -420,7 +541,8 @@ export function render(root, ctx) {
       paint();
     },
     body,
-    onError: () => { node = null; },
+    // The error box takes the table's place, and a chip's repaint would put the table back over it.
+    onError: () => { node = null; filterBar.hidden = true; },
   });
 
   loader.load();

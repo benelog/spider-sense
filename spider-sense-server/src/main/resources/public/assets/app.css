@@ -755,6 +755,20 @@ a.hist-link:hover .hist-label { color: var(--text); }
 .chip-state.state-ongoing { color: var(--text-muted); }
 .chip-state.state-regressed { border-color: color-mix(in srgb, var(--err) 55%, var(--line)); color: var(--err-text); background: color-mix(in srgb, var(--err) 12%, transparent); }
 
+/* The Findings page's filters: a chip is a button of 24 px at least, and pressed it carries a
+   check mark, so colour is not all that says so. */
+.f-filters { gap: 6px 14px; }
+.f-facet { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; }
+.f-facet:last-child { flex: 0 0 100%; }
+.f-facet-name { font-size: 11px; color: var(--text-muted); margin-right: 2px; }
+.f-chips { display: contents; }
+.f-chip { min-height: 24px; padding: 2px 8px; cursor: pointer; }
+.f-filters > .f-chip { margin-left: auto; }
+.f-chip:hover { border-color: var(--text-muted); color: var(--text); }
+.f-chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-text); background: var(--accent-soft); }
+.f-chip[aria-pressed="true"]::before { content: "\2713"; font-weight: 700; }
+.f-chip-count { font-weight: 600; font-variant-numeric: tabular-nums; }
+
 .findings { display: grid; }
 .finding {
   display: grid; grid-template-columns: 10px minmax(0, 1fr); gap: 10px; align-items: start;

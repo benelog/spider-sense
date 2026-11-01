@@ -69,7 +69,21 @@ Once a service is known, the page shows its five parts even when the window hold
 
 `#/findings` is the ranked list of what is worth fixing in the window: `GET /api/findings?from&to&service&limit=100`, in the order the API ranks it.
 It shows people what xref:findings.adoc[findings] gives an agent.
-When the answer's `total` is more than the rows, a line under the panel head says the limit cut the list, such as `100 of 154 findings; a service or a shorter range shows the rest.`
+When the answer's `total` is more than the rows, a line under the panel head says the limit cut the list and that the counts of the chips are over the rows shown, such as `100 of 154 findings; a service or a shorter range shows the rest. The counts are over these 100.`
+
+Chips above the table narrow the list by severity, state and kind.
+Each chip carries its count over the rows the page holds, and that count does not move as other chips are pressed.
+A chip is a toggle button the keyboard reaches.
+A pressed chip is set in `--accent-text` on `--accent-soft` and carries a check mark, so colour is not the only sign of it.
+Several chips can be pressed: a finding stays when it has one of the pressed values in every group with a chip pressed.
+A value the URL names and no row holds appears as a pressed chip at `0`, so it can be released.
+*Hide acknowledged and resolved* is a chip of the same kind: it leaves out the acknowledged findings and the resolved ones that have not come back, and its count is how many of them the page holds.
+
+The chips filter on the client, so a press asks the server for nothing.
+The ranked order stays, and `#` keeps the finding's rank in the full list.
+The choice lives in the hash query as `severity=high`, `kind=n-plus-one,slow-query`, `state=new` and `hideAcked=1`, so a filtered list can be shared.
+A group's pressed values are separated by commas.
+These keys are the page's own: no internal link carries them, and a change of the top bar's service, range or Live keeps them.
 
 The table has the position (`#`), the severity as a dot and a word, the state chip, the kind chip, the service chip, the title, and in a right-aligned column the impact number the kind is ranked by.
 That number is:
@@ -115,7 +129,7 @@ Nothing is computed in the page: the names are the ones the API carries, so they
 The row also carries a link to the subject's page, the same destination as a row click on the Overview, named by where it goes: *Endpoint*, *Query*, *Error*, *JVM*, *Logs* or *Trace*.
 A finding whose subject names a statement as well as an endpoint, an `n-plus-one`, adds a second link, *Query*, to the statement's page.
 Then comes the <<copy-as-markdown,*Copy as Markdown* and *Copy CLI line*>> pair over `+GET /api/findings/{id}+` and the `findings` command.
-An expanded row stays expanded across a Live refresh while the finding is still in the list, keyed by its `id`.
+An expanded row stays expanded across a filter change and a Live refresh while the finding is still in the list, keyed by its `id`, so a row a filter hid opens again when the filter lets it back.
 Its evidence follows the refresh: a part that changed, such as the numbers, is redrawn, and the other parts stay as they are.
 A resolved finding that comes back as a `regression` therefore shows its new `why` at once, and its decision line drops `not back since`.
 
@@ -131,6 +145,7 @@ An acknowledged finding shows the note and an *Unacknowledge* button (`+DELETE /
 A resolved finding, a regression included, shows the resolution's instant, its note and a *Reopen* button (`+DELETE /api/findings/{id}/resolve+`), which withdraws the resolution.
 
 The empty state says `Nothing worth fixing in this window.` and names the window, or shows the snippet when there was no request at all.
+A filter that hides every row leaves one row saying `No finding matches these filters.` with a *Clear the filters* button, which releases every chip.
 
 [#compare]
 == Compare

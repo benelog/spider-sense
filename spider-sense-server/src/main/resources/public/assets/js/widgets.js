@@ -168,13 +168,20 @@ const KIND_LABEL = {
   'thread-growth': 'threads',
 };
 
+/** Every kind, in the order the Findings page's chips list them. */
+export const KINDS = Object.keys(KIND_LABEL);
+
+export function kindLabel(kind) {
+  return KIND_LABEL[kind] || kind;
+}
+
 export function severityDot(severity) {
   const s = severity || 'low';
   return h('span.sev-dot', { class: 'sev-' + s, title: s + ' severity' });
 }
 
 export function kindChip(kind) {
-  return chip(KIND_LABEL[kind] || kind, { class: 'chip-kind', title: kind });
+  return chip(kindLabel(kind), { class: 'chip-kind', title: kind });
 }
 
 /**
