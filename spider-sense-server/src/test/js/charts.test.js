@@ -5,10 +5,10 @@ import './browser-env.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { document } from './fake-dom.js';
-import { legendItems, alignedTimes, alignTo, stackColumns, tipLeft, valueText, tickText, durationRange, countScales, COUNT_INCRS, timeTicks, timeSeries, chartBox, chartWindow, retheme, CURSOR_GROUP } from '../../main/resources/public/assets/js/charts.js';
+import { legendItems, alignedTimes, alignTo, stackColumns, tipLeft, valueText, tickText, durationRange, countScales, COUNT_INCRS, timeTicks, timeSeries, chartBox, chartWindow, retheme, CURSOR_GROUP, markLines, markLabel } from '../../main/resources/public/assets/js/charts.js';
 import * as fmt from '../../main/resources/public/assets/js/format.js';
 import { throughputSpec } from '../../main/resources/public/assets/js/throughput.js';
-import { windowFor } from '../../main/resources/public/assets/js/api.js';
+import { state, windowFor } from '../../main/resources/public/assets/js/api.js';
 
 /** Puts the pointer over point `idx`, as uPlot does, and answers the chart's tooltip. */
 function pointAt(chart, idx, container, cursor = {}) {
@@ -332,4 +332,133 @@ test('the tooltip stays on the chart under the pointer, and a chart following it
   assert.ok(pointAt(chart, 0, container).classList.contains('show'), 'under the pointer');
   assert.ok(!pointAt(chart, 0, container, { event: null }).classList.contains('show'), 'following another chart, with its line and points but no tooltip');
   chart.destroy();
+});
+
+/** Marks at these x positions: the fake plot places a value at itself, so a mark at `s` seconds is at `s` px. */
+const marksAt = (...xs) => xs.map((x, i) => ({ id: i, at: x * 1000, name: 'start', service: 'svc-' + i }));
+
+/** A chart under `marks`, what its draw hook writes on the canvas, in order, and its tooltip's container. */
+function drawnMarks(marks, spec = {}) {
+  state.marks = marks;
+  const container = document.createElement('div');
+  const chart = timeSeries(container, { t: [0, 500000], window: { from: 0, to: 500000 }, series: [{ label: 'v', values: [1, 2] }], ...spec });
+  const calls = [];
+  chart.plot.ctx = new Proxy({}, {
+    get: (c, k) => {
+      if (k === 'measureText') return () => ({ width: 40 });
+      if (['moveTo', 'fillText', 'strokeText'].includes(k)) return (a, b) => calls.push({ call: k, a, b, strokeStyle: c.strokeStyle, fillStyle: c.fillStyle });
+      return k in c ? c[k] : () => {};
+    },
+    set: (c, k, v) => { c[k] = v; return true; },
+  });
+  for (const hook of chart.plot.opts.hooks.draw) hook(chart.plot);
+  return { chart, calls, container };
+}
+
+test('marks a few pixels apart make one line at the first of them, and a run stays near what it names', () => {
+  const lines = (...xs) => markLines(marksAt(...xs), (m) => m.at / 1000).map((l) => [l.x, l.marks.length]);
+  assert.deepEqual(lines(100, 101, 102, 104, 105), [[100, 5]], 'five starts in 7 s');
+  assert.deepEqual(lines(100, 103, 106, 110, 115), [[100, 5]], 'the same five on a wider chart: each near the one before');
+  assert.deepEqual(lines(100, 106), [[100, 1], [106, 1]], '6 px apart is two lines');
+  assert.deepEqual(lines(105, 100), [[100, 2]], 'in time order, whatever the order they came');
+  const run = Array.from({ length: 12 }, (_, i) => 100 + i * 5);
+  assert.deepEqual(lines(...run), [[100, 5], [125, 5], [150, 2]], 'a long run keeps a line every 24 px or so');
+});
+
+test('a line\'s label gives each name once, counted where it repeats', () => {
+  const named = (...names) => names.map((name) => ({ name }));
+  assert.equal(markLabel(named('before')), 'before');
+  assert.equal(markLabel(named('start', 'start', 'start', 'start', 'start')), 'start × 5');
+  assert.equal(markLabel(named('start', 'before', 'start')), 'start × 2, before');
+});
+
+test('five starts within a few pixels draw one line labelled with their count, not a band (ui.adoc#marks-on-charts)', () => {
+  try {
+    const { chart, calls } = drawnMarks(marksAt(100, 101, 102, 104, 105));
+    assert.deepEqual(calls.filter((c) => c.call === 'moveTo').map((c) => c.a), [100.5]);
+    assert.deepEqual(calls.filter((c) => c.call === 'fillText').map((c) => c.a), ['start × 5']);
+    chart.destroy();
+  } finally {
+    state.marks = [];
+  }
+});
+
+test('a line that holds a person\'s mark takes the accent, and one of starts alone stays muted', () => {
+  try {
+    const mixed = drawnMarks([...marksAt(100), { id: 9, at: 102000, name: 'before', service: null }]);
+    const line = mixed.calls.find((c) => c.call === 'moveTo');
+    const label = mixed.calls.find((c) => c.call === 'fillText');
+    assert.equal(line.strokeStyle, '#e2603f');
+    assert.equal(label.a, 'start, before');
+    assert.equal(label.fillStyle, '#ea8e76');
+    mixed.chart.destroy();
+    const starts = drawnMarks(marksAt(100, 102));
+    assert.equal(starts.calls.find((c) => c.call === 'moveTo').strokeStyle, '#8a93a6');
+    assert.equal(starts.calls.find((c) => c.call === 'fillText').fillStyle, '#8a93a6');
+    starts.chart.destroy();
+  } finally {
+    state.marks = [];
+  }
+});
+
+test('the labels go over every line on a halo of the panel, so a line beside one does not cross it', () => {
+  try {
+    const { chart, calls } = drawnMarks(marksAt(100, 120, 300));
+    const lastLine = calls.map((c) => c.call).lastIndexOf('moveTo');
+    const firstText = calls.findIndex((c) => c.call === 'strokeText');
+    assert.ok(lastLine < firstText, 'every line first');
+    assert.equal(calls[firstText].strokeStyle, '#1f232c', 'the halo is the panel');
+    assert.deepEqual(calls.slice(firstText).map((c) => c.call), ['strokeText', 'fillText', 'strokeText', 'fillText'], 'and it goes under its text');
+    assert.deepEqual(calls.filter((c) => c.call === 'fillText').map((c) => c.a), ['start', 'start'], 'the label at 120 px would overlap the one at 100');
+    chart.destroy();
+  } finally {
+    state.marks = [];
+  }
+});
+
+test('only the marks of the service on screen make up a line, and a mark outside the plot joins none', () => {
+  try {
+    state.service = 'svc-1';
+    const filtered = drawnMarks(marksAt(100, 101, 102));
+    assert.deepEqual(filtered.calls.filter((c) => c.call === 'fillText').map((c) => c.a), ['start']);
+    filtered.chart.destroy();
+    state.service = '';
+    const outside = drawnMarks(marksAt(-2, 1, 501));
+    assert.deepEqual(outside.calls.filter((c) => c.call === 'fillText').map((c) => c.a), ['start']);
+    outside.chart.destroy();
+  } finally {
+    state.service = '';
+    state.marks = [];
+  }
+});
+
+test('the tooltip lists the marks of the line under the pointer, each with its service and time', () => {
+  try {
+    const { chart, container } = drawnMarks([...marksAt(100, 101, 102, 104, 105), { id: 9, at: 300000, name: '<b>', service: null }]);
+    const tip = (left, cursor) => pointAt(chart, 0, container, { left, ...cursor });
+    const over = tip(102).innerHTML;
+    assert.match(over, /<div class="t">Marks<\/div>/);
+    for (const i of [0, 1, 2, 3, 4]) assert.ok(over.includes(`svc-${i} `), 'the name of each: ' + over);
+    assert.match(over, /<span class="k">v<\/span>|class="k"><i/, 'under the series rows');
+    assert.ok(!tip(200).innerHTML.includes('Marks'), 'away from a line there are none');
+    assert.ok(tip(300).innerHTML.includes('&lt;b&gt;'), 'a name is text, not markup');
+    const empty = tip(102, { idxs: [0, null] });
+    assert.ok(empty.classList.contains('show'), 'over a stretch with no point the marks still show');
+    assert.ok(empty.innerHTML.includes('<div class="t">Marks</div>') && !empty.innerHTML.includes('<i style'), empty.innerHTML);
+    chart.destroy();
+  } finally {
+    state.marks = [];
+  }
+});
+
+test('a tooltip lists six marks and counts the rest', () => {
+  try {
+    const { chart, container } = drawnMarks(marksAt(...Array.from({ length: 9 }, (_, i) => 100 + i * 2)));
+    const html = pointAt(chart, 0, container, { left: 104 }).innerHTML;
+    assert.equal(html.match(/svc-\d/g).length, 6);
+    assert.match(html, /3 more/);
+    chart.destroy();
+  } finally {
+    state.marks = [];
+  }
 });

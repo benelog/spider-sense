@@ -210,7 +210,14 @@ The tooltip stays on the chart under the pointer.
 == Marks on charts
 
 Every time-series chart draws the marks that fall inside its window as a vertical dashed line the full height of the plot, with the name as a small label at the top.
+Marks fewer than 6 px apart draw as one line at the first of them, so services that start together do not merge into a band.
+One line stands for marks across 24 px at the most, so it stays beside what it names.
+Its label gives the names in time order, counted where one repeats, as `start × 5` or `start × 4, before`.
 The automatic `start` marks are in `--text-muted`, and every other mark is in `--accent`, with its name in `--accent-text`.
+A line that holds both is in `--accent`.
+A label is drawn over the lines on a halo of `--bg-panel`, so a line beside it does not cross it.
+A label that would overlap the one before it is left out.
+With the pointer on a line, the tooltip lists its marks with their services and times, the first six and a count of the rest.
 A mark that names a service is drawn only when the service filter is off or is that service.
 The marks come from `GET /api/marks?limit=50`, which the shell fetches on every route change and every Live refresh and keeps in the shared state.
 A page therefore never fetches them itself, and every chart gets them for free.

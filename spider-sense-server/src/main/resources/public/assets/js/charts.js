@@ -278,46 +278,110 @@ function tooltipFor(container) {
   return tip;
 }
 
+/** Marks fewer than this many CSS pixels apart draw as one line (ui.adoc#marks-on-charts). */
+const MARK_GAP_PX = 6;
+
+/** One line stands for marks across this many CSS pixels at the most, so it stays beside what it names. */
+const MARK_RUN_PX = 24;
+
+/** The marks a tooltip lists; it counts the rest. */
+const MARK_TIP_ROWS = 6;
+
+/**
+ * The lines marks draw, oldest first: a mark joins the line before it when it falls within
+ * MARK_GAP_PX of that line's last mark and MARK_RUN_PX of its first, where the line stands.
+ * `xOf(mark)` is a mark's position in CSS pixels.
+ */
+export function markLines(marks, xOf) {
+  const lines = [];
+  for (const mark of marks.slice().sort((a, b) => a.at - b.at)) {
+    const x = xOf(mark);
+    const line = lines[lines.length - 1];
+    if (line && x - line.end < MARK_GAP_PX && x - line.x < MARK_RUN_PX) {
+      line.marks.push(mark);
+      line.end = x;
+    } else {
+      lines.push({ x, end: x, marks: [mark] });
+    }
+  }
+  return lines;
+}
+
+/** A line's label: its names in time order, each once and counted when it repeats, `start × 5`. */
+export function markLabel(marks) {
+  const counts = new Map();
+  for (const mark of marks) counts.set(mark.name, (counts.get(mark.name) || 0) + 1);
+  return [...counts].map(([name, n]) => (n > 1 ? name + ' × ' + n : name)).join(', ');
+}
+
+/** The lines of the marks inside a chart's plot. A mark that names a service belongs to that service only. */
+function plotMarkLines(u) {
+  const width = u.bbox.width / (devicePixelRatio || 1);
+  const xOf = (mark) => u.valToPos(mark.at / 1000, 'x');
+  return markLines((state.marks || []).filter((m) => m && m.at != null
+    && (!m.service || !state.service || m.service === state.service)
+    && xOf(m) >= 0 && xOf(m) <= width), xOf);
+}
+
 /**
  * The marks of the shared state, drawn on every time series (ui.adoc#marks-on-charts): a dashed
- * vertical line the full height of the plot with the name beside it, muted for the
- * automatic `start` marks and accent for the ones a person or an agent made, the name in the
- * accent's text token. A mark that names a service belongs to that service only.
+ * vertical line the full height of the plot with its label beside it, muted for the automatic
+ * `start` marks and accent for a line that holds one a person or an agent made, the label in the
+ * accent's text token. The labels go over every line, each on a halo of the panel, so a line
+ * beside one does not cross it.
  */
 function drawMarks(u, colors) {
-  const list = (state.marks || []).filter((m) => m && m.at != null
-    && (!m.service || !state.service || m.service === state.service));
-  if (!list.length) return;
+  const lines = plotMarkLines(u);
+  if (!lines.length) return;
   const dpr = devicePixelRatio || 1;
   const ctx = u.ctx;
   const { left, top, width, height } = u.bbox;
+  const canvasX = (line) => Math.round(left + line.x * dpr) + 0.5;
+  const automatic = (line) => line.marks.every((m) => m.name === 'start');
   ctx.save();
   ctx.beginPath();
   ctx.rect(left, top, width, height);
   ctx.clip();
   ctx.lineWidth = Math.max(1, Math.round(dpr));
+  ctx.setLineDash([4 * dpr, 3 * dpr]);
+  for (const line of lines) {
+    ctx.strokeStyle = automatic(line) ? colors.muted : colors.accent;
+    ctx.beginPath();
+    ctx.moveTo(canvasX(line), top);
+    ctx.lineTo(canvasX(line), top + height);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
   ctx.font = uiFont(11 * dpr);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 3 * dpr;
+  ctx.strokeStyle = colors.panel;
   let labelEnd = -Infinity;
-  for (const mark of list.slice().sort((a, b) => a.at - b.at)) {
-    const x = Math.round(u.valToPos(mark.at / 1000, 'x', true)) + 0.5;
-    if (x < left || x > left + width) continue;
-    const start = mark.name === 'start';
-    ctx.strokeStyle = start ? colors.muted : colors.accent;
-    ctx.setLineDash([4 * dpr, 3 * dpr]);
-    ctx.beginPath();
-    ctx.moveTo(x, top);
-    ctx.lineTo(x, top + height);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    // two marks a few seconds apart still get two lines, but only one readable name
+  for (const line of lines) {
+    const x = canvasX(line) + 3 * dpr;
+    // two lines a few pixels apart get only one readable label, and the tooltip names the rest
     if (x < labelEnd) continue;
-    ctx.fillStyle = start ? colors.muted : colors.accentText;
-    ctx.fillText(mark.name, x + 3 * dpr, top + 2 * dpr);
-    labelEnd = x + 3 * dpr + ctx.measureText(mark.name).width + 4 * dpr;
+    const label = markLabel(line.marks);
+    ctx.strokeText(label, x, top + 2 * dpr);
+    ctx.fillStyle = automatic(line) ? colors.muted : colors.accentText;
+    ctx.fillText(label, x, top + 2 * dpr);
+    labelEnd = x + ctx.measureText(label).width + 4 * dpr;
   }
   ctx.restore();
+}
+
+/** A tooltip's rows for the mark line under the pointer at `left`: each mark's name, service and time. */
+function markTipRows(u, left) {
+  const reach = MARK_GAP_PX / 2;
+  const line = plotMarkLines(u).find((l) => left >= l.x - reach && left <= l.end + reach);
+  if (!line) return '';
+  const rows = line.marks.slice(0, MARK_TIP_ROWS).map((m) => `<span class="k">${escapeHtml(m.name)}</span>`
+    + `<span class="v">${escapeHtml([m.service, fmt.time(m.at)].filter(Boolean).join(' '))}</span>`);
+  const more = line.marks.length - rows.length;
+  if (more > 0) rows.push(`<span class="k">${fmt.count(more)} more</span><span class="v"></span>`);
+  return `<div class="t">Marks</div>${rows.join('')}`;
 }
 
 /**
@@ -495,15 +559,17 @@ export function timeSeries(container, spec) {
             const tip = tooltipFor(container);
             const { idx, idxs, left, top, event } = u.cursor;
             // A chart following another's cursor has no event of its own, and the tooltip stays with the pointer.
-            if (event == null || idx == null || left < 0 || idxs[1] == null) { tip.classList.remove('show'); return; }
-            const rows = spec.series.map((s, i) => {
+            if (event == null || left < 0) { tip.classList.remove('show'); return; }
+            const rows = idx == null || idxs[1] == null ? [] : spec.series.map((s, i) => {
               const v = (s.tipValues || s.values || [])[idx];      // the raw value, not the stacked one
               if (v == null) return null;
               const color = resolveColor(s.color, colors);
               return `<span class="k"><i style="background:${color}"></i>${escapeHtml(s.label)}</span><span class="v">${escapeHtml(u.series[column[i]].value(u, v))}</span>`;
             }).filter(Boolean);
-            if (!rows.length) { tip.classList.remove('show'); return; }
-            tip.innerHTML = `<div class="t">${fmt.time(u.data[0][idx] * 1000)}</div>${rows.join('')}`;
+            const marks = markTipRows(u, left);
+            if (!rows.length && !marks) { tip.classList.remove('show'); return; }
+            const at = rows.length ? u.data[0][idx] : u.posToVal(left, 'x');
+            tip.innerHTML = `<div class="t">${fmt.time(at * 1000)}</div>${rows.join('')}${marks}`;
             tip.classList.add('show');
             const w2 = tip.offsetWidth;
             tip.style.left = tipLeft(left, w2, u.width);
