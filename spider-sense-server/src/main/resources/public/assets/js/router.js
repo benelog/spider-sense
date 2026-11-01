@@ -62,7 +62,8 @@ export function currentRoute() { return current; }
 
 /** Build a hash string from a path and a query object (empty values dropped, as compactQuery does). */
 export function href(path, query = {}) {
-  const qs = queryString(query);
+  // A colon needs no escape in a query, and `range=mark:before` reads as the manual writes it.
+  const qs = queryString(query).replace(/%3A/g, ':');
   return '#' + path + (qs ? '?' + qs : '');
 }
 

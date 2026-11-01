@@ -186,10 +186,17 @@ Choosing all services opens the list the page belongs to: the Services page from
 A trace crosses services, so a trace page keeps the filter as any list does.
 
 Time range::
-`5m`, `15m`, `1h`, `6h`, or `all`.
+The presets `5m`, `15m`, `1h`, `6h` and `all`, then `Since start`, and under it the marks a person or an agent made, newest first, each name once.
 `all` sets `from` to `/api/status.oldest.span`, the oldest span in storage.
 The shell re-reads `/api/status` on every route change and every Live refresh, and under `all` the page waits for it, so the window grows as data arrives, and after a *Clear data*, an import or another process's writes.
 With no span in storage, `oldest.span` is `0` and `all` is the last 15 minutes.
++
+`Since start` sets `from` to the mark `--since=start` reads, and `Since before` the one `--since=before` reads (xref:marks-and-compare.adoc#time-selectors[Time selectors]).
+`start` is the newest automatic start mark, of the service filter's service when one is chosen, and a mark's name is the newest mark of that name, the service's own first.
+`to` is now, and Live moves it.
+The marks are re-read as the status is, and under a mark the page waits for them, so a restart moves `Since start` at the next refresh.
+A mark that no longer exists, or a service with no `start`, stays selected as `<name> (not seen), last 15 min`, as the service filter's does, and the page shows the last 15 minutes, which is what the select says.
+A recording offers its one preset and no mark.
 
 Editor::
 A select of *Open code in IntelliJ IDEA*, the default, or *Open code in VS Code*: what a code frame link opens, on the Findings page and the error page (xref:pages.adoc#code-frames[Code frames]).
@@ -230,6 +237,7 @@ A label that would overlap the one before it is left out.
 With the pointer on a line, the tooltip lists its marks with their services and times, the first six and a count of the rest.
 A mark that names a service is drawn only when the service filter is off or is that service.
 The marks come from `GET /api/marks?limit=50`, which the shell fetches on every route change and every Live refresh and keeps in the shared state.
+Under a range that names a mark it asks for 500, the most the server gives, so a quiet service's `start` is still found behind other services' restarts.
 A page therefore never fetches them itself, and every chart gets them for free.
 
 [#tingle-badge]
@@ -284,7 +292,7 @@ Any other answer, or no answer, shows `Data not cleared:` and the error in the t
 | Toggles Live
 
 | `[` and `]`
-| Step the time range
+| Step the time range through its presets; from a mark, go to the nearest preset that way, the longest shorter than the window or the shortest longer than it
 
 | `M`
 | Opens the Mark dialog
@@ -303,7 +311,7 @@ The Mark dialog opens once at a time.
 == URLs
 
 Routing is hash-based: `#/`, `+#/services/spring-orders+`, `+#/traces/<id>+`, and so on.
-The service filter and the time range live in the hash query, as in `+#/traces?service=x&range=1h+`.
+The service filter and the time range live in the hash query, as in `+#/traces?service=x&range=1h+`, and a range that names a mark is `range=start` or `range=mark:<name>`, as in `range=mark:before`.
 So do *Live*, as `live=1`, and the *Requests* | *Load* choice of the throughput charts, as `chart=requests` or `chart=load` (xref:pages.adoc#overview[Overview]).
 Every internal link carries these four, so a choice made on one page holds on the next.
 The sidebar's entries, the logo and the tingles entry are rewritten on every change of the hash, so they carry them too.
@@ -360,6 +368,7 @@ A value axis starts at 0, or 15% under the lowest value when one is below 0, so 
 Times read as `HH:mm:ss` within today, and `MMM d HH:mm:ss` otherwise.
 The length of a window reads in its two largest units, as in `7 s`, `1 min 8 s` or `2 h 5 min`.
 A chart's time axis reads the clock, with the day, `MMM d`, under its first tick when that tick is not today and under the first tick of each later day, and a chart's tooltip and the Scatter's selection follow the rule above.
+Its ticks stand at least a second apart, so a window that starts at a mark a moment ago never prints one time twice.
 A feed gives the relative time, "12 s ago", a table the absolute one, and a tooltip both.
 
 [#narrow-screens]

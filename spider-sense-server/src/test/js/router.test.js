@@ -28,6 +28,12 @@ test('href drops empty values and false', () => {
   assert.equal(href('/logs', { q: 'a b&c' }), '#/logs?q=a+b%26c');
 });
 
+test('a mark range reads in the hash as the manual writes it, and comes back whole', () => {
+  assert.equal(href('/', { range: 'mark:before' }), '#/?range=mark:before');
+  assert.equal(parse(href('/', { range: 'mark:after-fix.2' })).query.range, 'mark:after-fix.2');
+  assert.equal(parse(href('/logs', { q: '%3A:' })).query.q, '%3A:', 'a percent sign of its own stays escaped');
+});
+
 test('what href writes, parse reads back', () => {
   const query = { q: '50% off / sale', service: 'spring-orders', minMs: '10' };
   assert.deepEqual(parse(href('/traces', query)), { path: '/traces', query });

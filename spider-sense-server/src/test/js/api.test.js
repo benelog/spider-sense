@@ -3,14 +3,14 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   state, windowFor, params, rangeOf, rangeIndex, requestSequence, sharedQuery, compactQuery, queryString, DEFAULT_RANGE,
-  getJSON, withSignal, loadSignal, isAborted, onAnsweringAgain,
+  getJSON, withSignal, loadSignal, isAborted, onAnsweringAgain, marks, rangeMark, rangeOptions, rangeUnseen, steppedRange, RANGES,
 } from '../../main/resources/public/assets/js/api.js';
 
 const NOW = 1_700_000_000_000;
 const realFetch = globalThis.fetch;
 
 afterEach(() => {
-  Object.assign(state, { service: '', range: '15m', live: false, chart: '', status: null });
+  Object.assign(state, { service: '', range: '15m', live: false, chart: '', status: null, marks: [], recording: false });
   globalThis.fetch = realFetch;
 });
 
@@ -38,6 +38,86 @@ test('windowFor all starts at the oldest span, and is the last 15 minutes on an 
   assert.deepEqual(windowFor('all', NOW), { from: NOW - 15 * 60_000, to: NOW });
   state.status = { oldest: { span: NOW - 86400_000 } };
   assert.deepEqual(windowFor('all', NOW), { from: NOW - 86400_000, to: NOW });
+});
+
+const MARKS = [ // newest first, as the API answers
+  { id: 6, at: NOW - 60_000, name: 'after', service: null },
+  { id: 5, at: NOW - 2 * 60_000, name: 'start', service: 'orders' },
+  { id: 4, at: NOW - 3 * 60_000, name: 'before', service: 'books' },
+  { id: 3, at: NOW - 40 * 60_000, name: 'start', service: 'books' },
+  { id: 2, at: NOW - 50 * 60_000, name: 'before', service: 'orders' },
+  { id: 1, at: NOW - 2 * 3600_000, name: 'after', service: null },
+];
+
+test('a mark range starts at its mark as the selector reads it, and ends now (marks-and-compare.adoc#time-selectors)', () => {
+  state.marks = MARKS;
+  assert.deepEqual(windowFor('start', NOW), { from: NOW - 2 * 60_000, to: NOW }, 'the newest start of any service');
+  assert.deepEqual(windowFor('mark:after', NOW), { from: NOW - 60_000, to: NOW }, 'the newest of the name');
+  state.service = 'books';
+  assert.deepEqual(windowFor('start', NOW), { from: NOW - 40 * 60_000, to: NOW }, "that service's own start");
+  state.service = 'orders';
+  assert.deepEqual(windowFor('mark:before', NOW), { from: NOW - 50 * 60_000, to: NOW }, "that service's own mark wins");
+  assert.deepEqual(windowFor('mark:after', NOW), { from: NOW - 60_000, to: NOW }, 'with none of its own the newest of any service answers');
+  state.service = 'worker';
+  assert.equal(rangeMark('start'), null, "a start is a service's own and never another's");
+  assert.equal(rangeMark('mark:before').at, NOW - 3 * 60_000);
+});
+
+test('a mark range with no mark is the default window, and a mark after now an empty one', () => {
+  state.marks = MARKS;
+  assert.deepEqual(windowFor('mark:gone', NOW), { from: NOW - 15 * 60_000, to: NOW });
+  assert.equal(rangeUnseen('mark:gone'), true);
+  assert.equal(rangeUnseen('mark:after'), false);
+  assert.equal(rangeUnseen('1h'), false);
+  state.marks = [{ id: 1, at: NOW + 5000, name: 'later', service: null }];
+  assert.deepEqual(windowFor('mark:later', NOW), { from: NOW, to: NOW }, 'an axis never runs backwards');
+});
+
+test('the range select offers the presets, Since start, and each mark somebody made once, newest first (ui.adoc#top-bar)', () => {
+  state.marks = MARKS;
+  assert.deepEqual(rangeOptions().slice(RANGES.length), [['start', 'Since start'], ['mark:after', 'Since after'], ['mark:before', 'Since before']]);
+});
+
+test('a mark range with no mark stays in the select, saying the window it fell back to (ui.adoc#top-bar)', () => {
+  state.marks = MARKS;
+  state.range = 'mark:gone';
+  assert.deepEqual(rangeOptions().at(-1), ['mark:gone', 'gone (not seen), last 15 min']);
+  Object.assign(state, { range: 'start', service: 'worker' });
+  assert.deepEqual(rangeOptions()[RANGES.length], ['start', 'start (not seen), last 15 min']);
+  assert.equal(rangeOptions().filter(([value]) => value === 'start').length, 1);
+  state.range = '15m';
+  assert.deepEqual(rangeOptions()[RANGES.length], ['start', 'Since start'], 'a choice not made says nothing');
+});
+
+test('a recording offers its one preset and no mark', () => {
+  Object.assign(state, { marks: MARKS, recording: true });
+  assert.deepEqual(rangeOptions(), RANGES.map((r) => [r.id, r.label]));
+});
+
+test('the keys step the presets, and from a mark go to the nearest preset their way (ui.adoc#keyboard)', () => {
+  assert.equal(steppedRange(1, '15m'), '1h');
+  assert.equal(steppedRange(-1, '15m'), '5m');
+  assert.equal(steppedRange(-1, '5m'), '5m');
+  assert.equal(steppedRange(1, 'all'), 'all');
+  assert.equal(steppedRange(1, '6h'), 'all');
+  state.marks = [{ id: 1, at: NOW - 20 * 60_000, name: 'before', service: null }, { id: 2, at: NOW - 60_000, name: 'after', service: null },
+    { id: 3, at: NOW - 86400_000, name: 'old', service: null }];
+  assert.equal(steppedRange(-1, 'mark:before', NOW), '15m', 'the longest preset shorter than 20 minutes');
+  assert.equal(steppedRange(1, 'mark:before', NOW), '1h', 'the shortest preset longer than it');
+  assert.equal(steppedRange(-1, 'mark:after', NOW), '5m', 'none is shorter than a minute');
+  assert.equal(steppedRange(1, 'mark:after', NOW), '5m');
+  assert.equal(steppedRange(1, 'mark:old', NOW), 'all');
+  assert.equal(steppedRange(-1, 'mark:gone', NOW), '5m', 'from the default window it fell back to');
+  assert.equal(steppedRange(1, 'mark:gone', NOW), '1h');
+});
+
+test('the mark list reaches further under a range that names a mark', async () => {
+  const urls = [];
+  globalThis.fetch = async (url) => { urls.push(url); return { ok: true, status: 200, statusText: 'OK', text: async () => '{"marks":[]}' }; };
+  await marks();
+  state.range = 'start';
+  await marks();
+  assert.deepEqual(urls, ['/api/marks?limit=50', '/api/marks?limit=500']);
 });
 
 test('rangeOf and rangeIndex fall back to the default range', () => {

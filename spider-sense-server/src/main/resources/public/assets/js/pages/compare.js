@@ -327,7 +327,7 @@ export function render(root, ctx) {
   // change and a Live tick only: the page fetches them itself when it opens (they may
   // still be in flight) and after its own Mark button made one.
   function loadMarks() {
-    return api.marks(50).then((res) => {
+    return api.marks().then((res) => {
       if (loader.isDestroyed()) return;
       api.state.marks = res.marks || api.state.marks;
       load();

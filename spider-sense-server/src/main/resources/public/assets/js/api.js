@@ -49,12 +49,79 @@ export function rangeIndex(id) {
   return i < 0 ? RANGES.findIndex((r) => r.id === DEFAULT_RANGE) : i;
 }
 
+/** The range after the presets that a mark selector names: `start`, or `mark:` and a mark's name. */
+const MARK_RANGE = /^(start|mark:[A-Za-z0-9._-]{1,64})$/;
+
+/** Whether a range names a mark rather than a length (ui.adoc#top-bar). */
+export function isMarkRange(range) {
+  return MARK_RANGE.test(range);
+}
+
+/** The name of the mark a mark range names. */
+export function markName(range) {
+  return range === 'start' ? 'start' : range.slice('mark:'.length);
+}
+
+/**
+ * The mark a mark range names, read as the selector reads it (marks-and-compare.adoc#time-selectors):
+ * the newest with its name, the top bar's service's own first, and for `start` that service's own
+ * and no other. Null when there is none, and for a range that names no mark.
+ */
+export function rangeMark(range = state.range, marks = state.marks, service = state.service) {
+  if (!isMarkRange(range)) return null;
+  const name = markName(range);
+  const named = marks.filter((m) => m.name === name);
+  const own = service ? named.find((m) => m.service === service) : null;
+  return own || (service && name === 'start' ? null : named[0] || null);
+}
+
+/** Whether a mark range names no mark, so the page shows the default window instead. */
+export function rangeUnseen(range = state.range) {
+  return isMarkRange(range) && !rangeMark(range);
+}
+
+/**
+ * The range select's `[value, label]` pairs: the presets, `Since start`, the marks somebody made
+ * with each name once, newest first, and a mark range that names no mark, which stays in sight as
+ * the service filter's does, saying the window it fell back to. A recording offers its preset only.
+ */
+export function rangeOptions() {
+  const presets = RANGES.map((r) => [r.id, r.label]);
+  if (state.recording) return presets;
+  const unseen = (name) => name + ' (not seen), ' + rangeOf(DEFAULT_RANGE).label.toLowerCase();
+  const start = ['start', state.range === 'start' && rangeUnseen() ? unseen('start') : 'Since start'];
+  const made = [...new Set(state.marks.map((m) => m.name))].filter((name) => name !== 'start');
+  const options = [...presets, start, ...made.map((name) => ['mark:' + name, 'Since ' + name])];
+  const gone = state.range !== 'start' && rangeUnseen();
+  return gone ? [...options, [state.range, unseen(markName(state.range))]] : options;
+}
+
+/**
+ * The preset `[` (-1) or `]` (1) steps to. From a preset it is the next one; from a mark it is the
+ * nearest one that way: the longest preset shorter than the window or the shortest longer than it,
+ * and the shortest preset when `[` finds none shorter.
+ */
+export function steppedRange(direction, range = state.range, now = Date.now()) {
+  const i = RANGES.findIndex((r) => r.id === range);
+  if (i >= 0) return RANGES[Math.min(RANGES.length - 1, Math.max(0, i + direction))].id;
+  const { from, to } = windowFor(range, now);
+  const length = to - from;
+  if (direction > 0) return RANGES.find((r) => r.ms == null || r.ms > length).id;
+  const shorter = RANGES.filter((r) => r.ms != null && r.ms < length);
+  return (shorter.length ? shorter[shorter.length - 1] : RANGES[0]).id;
+}
+
 /**
  * The window the current range implies. `all` starts at /api/status.oldest.span, which the
  * shell re-reads before every route change and Live refresh under `all`; an empty store
- * answers 0 there, and then `all` is the default range.
+ * answers 0 there, and then `all` is the default range. A mark range starts at its mark, which
+ * the shell re-reads the same way, and is the default range when no mark answers to it.
  */
 export function windowFor(range = state.range, now = Date.now()) {
+  if (isMarkRange(range)) {
+    const mark = rangeMark(range);
+    return { from: mark ? Math.min(mark.at, now) : now - rangeOf(DEFAULT_RANGE).ms, to: now };
+  }
   const r = rangeOf(range);
   if (r.ms == null) {
     const oldest = state.status && state.status.oldest ? state.status.oldest.span : 0;
@@ -391,7 +458,11 @@ export function unresolveFinding(id) {
 
 export function acks(limit = 200) { return getJSON('/api/acks', { limit }); }
 
-export function marks(limit = 50) { return getJSON('/api/marks', { limit }); }
+/**
+ * What the shell keeps of the marks: the newest 50, or all the server gives under a range that
+ * names a mark, so a quiet service's `start` is still found behind other services' restarts.
+ */
+export function marks(limit = isMarkRange(state.range) ? 500 : 50) { return getJSON('/api/marks', { limit }); }
 
 export function createMark({ name, note, service } = {}) {
   return postJSON('/api/marks', { name, note: note || null, service: service || null });

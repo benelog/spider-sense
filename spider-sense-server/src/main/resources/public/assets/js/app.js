@@ -4,7 +4,7 @@ import * as api from './api.js';
 import { RANGES, DEFAULT_RANGE, state } from './api.js';
 import * as router from './router.js';
 import * as ui from './ui.js';
-import { h, fill, dialog, copyBlock, closeDrawer, closeDrawerSilently, drawerOpen } from './ui.js';
+import { h, fill, fillOptions, dialog, copyBlock, closeDrawer, closeDrawerSilently, drawerOpen } from './ui.js';
 import { EDITORS, editor, setEditor } from './frames.js';
 import { retheme, redrawAll } from './charts.js';
 import * as fmt from './format.js';
@@ -112,16 +112,33 @@ function toggleTheme() {
 
 function syncStateFromQuery(query) {
   state.service = ownService || query.service || '';
-  state.range = router.queryParam(query, 'range', RANGES.map((r) => r.id), DEFAULT_RANGE);
+  state.range = rangeOfQuery(query);
   state.live = query.live === '1';
   state.chart = router.queryParam(query, 'chart', ['requests', 'load'], '');
   fillServiceSelect();
-  shell.rangeSelect.value = state.range;
+  fillRangeSelect();
   shell.liveToggle.setAttribute('aria-pressed', String(state.live));
   shell.rateReadout.hidden = !state.live;
   document.body.classList.toggle('is-live', state.live);
   startLive();
   carryQuery();
+}
+
+/** The range a hash names: a preset, a mark outside a recording, whose one preset is all it offers, or the default. */
+function rangeOfQuery(query) {
+  if (!state.recording && api.isMarkRange(query.range)) return query.range;
+  return router.queryParam(query, 'range', RANGES.map((r) => r.id), DEFAULT_RANGE);
+}
+
+const RANGE_TITLE = 'Time range ([ and ] step it)';
+
+/** The time range's options. A range that names no mark says so in the title too, where a narrow select cuts it. */
+function fillRangeSelect() {
+  const options = api.rangeOptions();
+  fillOptions(shell.rangeSelect, options);
+  shell.rangeSelect.value = state.range;
+  const shown = api.rangeUnseen() ? options.find(([value]) => value === state.range) : null;
+  shell.rangeSelect.title = shown ? shown[1] + '. ' + RANGE_TITLE : RANGE_TITLE;
 }
 
 /**
@@ -151,10 +168,14 @@ function readOwnService(current) {
 /** What a page calls when its answer names its service. Its links carry the service from here on. */
 function setOwnService(service) {
   if (!service || service === ownService) return;
+  const mark = api.rangeMark();
   ownService = service;
   state.service = service;
   fillServiceSelect();
+  fillRangeSelect();
   carryQuery();
+  // `start` reads the service's own mark, so the page asked for another window than it now names.
+  if (api.rangeMark() !== mark) refreshPage();
 }
 
 /** The filter changed: a page of one service cannot show another, so the choice leaves it. */
@@ -204,14 +225,22 @@ function startLive() {
 }
 
 /**
- * Under `all` the refresh waits for the status, whose oldest span is where the window starts.
+ * What says where the window starts, or null when the clock does: the status under `all`, whose
+ * oldest span it is, and the marks under a range that names one.
+ */
+function windowStart(marks, status) {
+  if (state.range === 'all') return status;
+  return api.isMarkRange(state.range) ? marks : null;
+}
+
+/**
+ * The refresh waits for what says where the window starts.
  * A load of the page still out when the tick comes is left to answer (page.js#liveRefresh).
  */
 function liveTick() {
-  const status = freshStatus();
-  if (state.range === 'all') status.then(() => { if (state.live) liveRefresh(refreshPage); });
+  const start = windowStart(loadMarks(), freshStatus());
+  if (start) start.then(() => { if (state.live) liveRefresh(refreshPage); });
   else liveRefresh(refreshPage);
-  loadMarks();
 }
 
 /**
@@ -234,12 +263,12 @@ function noteStatusFailure(e) {
  * in the shared state. A change redraws the charts without refetching their data.
  */
 function loadMarks() {
-  return api.marks(50).then((res) => {
+  return api.marks().then((res) => {
     const list = res.marks || [];
     const signature = (marks) => marks.map((m) => m.id + ':' + m.at + ':' + m.name).join(',');
     const changed = signature(state.marks) !== signature(list);
     state.marks = list;
-    if (changed) redrawAll();
+    if (changed) { fillRangeSelect(); redrawAll(); }
     return list;
   }).catch(() => state.marks);
 }
@@ -282,14 +311,14 @@ function onRoute(current, changedRoute) {
   // A recording has no Live: a `live=1` it is opened with goes from the hash (ui.adoc#recording).
   if (state.recording && current.query.live) { router.setQuery({ live: '' }); return; }
   readOwnService(current);
-  syncStateFromQuery(router.currentRoute().query);
-  loadMarks();
-  const status = freshStatus();
-  // Under `all` the window starts at the oldest span, so the page waits for the status that
-  // says where that is; any other range paints at once. A route that came while waiting wins.
+  const route = router.currentRoute();
+  syncStateFromQuery(route.query);
+  const start = windowStart(loadMarks(), freshStatus());
+  // Under `all` or a mark the page waits for what says where the window starts; any other range
+  // paints at once. A route that came while waiting wins.
   const seq = ++routeSeq;
-  if (state.range !== 'all') { showRoute(current); return; }
-  status.then(() => { if (seq === routeSeq) showRoute(current); });
+  if (!start) { showRoute(route); return; }
+  start.then(() => { if (seq === routeSeq) showRoute(route); });
 }
 
 function showRoute(current) {
@@ -493,9 +522,7 @@ function onKey(e) {
   if (e.key === '?') { e.preventDefault(); shortcutsDialog(); return; }
   if (e.key === '[' || e.key === ']') {
     e.preventDefault();
-    const i = api.rangeIndex(state.range);
-    const next = RANGES[Math.min(RANGES.length - 1, Math.max(0, i + (e.key === ']' ? 1 : -1)))];
-    router.setQuery({ range: next.id }, { defaults: { range: DEFAULT_RANGE } });
+    router.setQuery({ range: api.steppedRange(e.key === ']' ? 1 : -1) }, { defaults: { range: DEFAULT_RANGE } });
   }
 }
 
@@ -529,7 +556,7 @@ async function boot() {
     scrim: document.getElementById('scrim'),
   });
 
-  fill(shell.rangeSelect, RANGES.map((r) => h('option', { value: r.id }, r.label)));
+  fillRangeSelect();
   const editorSelect = document.getElementById('editor-select');
   // The option says what the setting does, since the select carries no visible label (ui.adoc#top-bar).
   fill(editorSelect, EDITORS.map((x) => h('option', { value: x.id }, 'Open code in ' + x.label)));
@@ -572,8 +599,9 @@ async function boot() {
     noteStatusFailure(e);
   }
 
-  // A failure leaves the filter on All services; the page shows its own error.
-  await loadServices();
+  // A failure leaves the filter on All services and the range without marks; the page shows its
+  // own error. With the marks here, the range's first paint can tell a mark that is gone.
+  await Promise.all([loadServices(), loadMarks()]);
 
   router.start(onRoute);
   connectEvents();

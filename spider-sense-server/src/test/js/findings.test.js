@@ -3,9 +3,27 @@ import './browser-env.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { document } from './fake-dom.js';
-import { impactText, numberText, evidence } from '../../main/resources/public/assets/js/pages/findings.js';
+import { impactText, numberText, evidence, windowName } from '../../main/resources/public/assets/js/pages/findings.js';
+import { state } from '../../main/resources/public/assets/js/api.js';
 import { bothTimes } from '../../main/resources/public/assets/js/format.js';
 import * as router from '../../main/resources/public/assets/js/router.js';
+
+test('an empty state names the window the page shows, under a mark too (pages.adoc#findings)', () => {
+  try {
+    assert.equal(windowName(), 'in the last 15 min');
+    state.range = 'all';
+    assert.equal(windowName(), 'in all the data');
+    state.marks = [{ id: 2, at: 2, name: 'before', service: null }, { id: 1, at: 1, name: 'start', service: 'orders' }];
+    state.range = 'start';
+    assert.equal(windowName(), 'since start');
+    state.range = 'mark:before';
+    assert.equal(windowName(), 'since before');
+    state.range = 'mark:gone';
+    assert.equal(windowName(), 'in the last 15 min', 'the window a mark that is gone falls back to');
+  } finally {
+    Object.assign(state, { range: '15m', marks: [] });
+  }
+});
 
 test('each kind is ranked by its own number, with its unit in words in the title', () => {
   assert.deepEqual(impactText({ kind: 'error', numbers: { count: 1234 } }), { text: '1,234 times', cls: 'bad', title: '1,234 occurrences' });

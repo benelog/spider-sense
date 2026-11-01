@@ -398,8 +398,9 @@ export function evidence(finding, onChange, listWindow) {
     onChange ? ackLine(finding, onChange) : null);
 }
 
-/** "in the last 15 min", so an empty state says which window it is empty in. */
+/** "in the last 15 min" or "since before", so an empty state says which window it is empty in. */
 export function windowName() {
+  if (api.rangeMark()) return 'since ' + api.markName(api.state.range);
   const range = api.rangeOf(api.state.range);
   return range.ms == null ? 'in all the data' : 'in the ' + range.label.toLowerCase();
 }

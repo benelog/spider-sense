@@ -218,6 +218,111 @@ test('a trace crosses services, so its page keeps the filter as it is (ui.adoc#t
   follow('#/');
 });
 
+const rangeSelect = () => document.getElementById('range-select');
+const rangeLabels = () => rangeSelect().options.map((o) => o.textContent);
+
+test('Since start and the marks made are offered, and a mark range reaches the page and every link (ui.adoc#top-bar)', async () => {
+  follow('#/logs');
+  await until(() => main().querySelector('tbody'), 'the logs');
+  assert.deepEqual(rangeLabels().slice(-3), ['Since start', 'Since after', 'Since before']);
+  rangeSelect().value = 'mark:before';
+  rangeSelect().dispatch('change');
+  assert.equal(location.hash, '#/logs?range=mark:before');
+  assert.equal(rangeSelect().value, 'mark:before');
+  assert.equal(navHref('/traces'), '#/traces?range=mark:before');
+  const { at } = api.state.marks.find((m) => m.name === 'before');
+  assert.equal(api.windowFor().from, at);
+  router.setQuery({ range: '' });
+  follow('#/');
+});
+
+test('the first paint under a mark waits for the marks, as under all it waits for the status (ui.adoc#top-bar)', async () => {
+  follow('#/');
+  await settle(80);
+  const made = await api.createMark({ name: 'fresh' });  // a mark this page has not read yet
+  const served = globalThis.fetch;
+  const asked = [];
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  globalThis.fetch = async (url, init) => {
+    asked.push(String(url));
+    if (String(url).startsWith('/api/marks')) await held;
+    return served(url, init);
+  };
+  try {
+    follow('#/logs?range=mark:fresh');
+    await settle(40);
+    assert.equal(asked.filter((u) => u.startsWith('/api/logs')).length, 0, 'no read went out with a window nobody knows');
+    assert.deepEqual(asked.filter((u) => u.startsWith('/api/marks')), ['/api/marks?limit=500']);
+    release();
+    await until(() => asked.some((u) => u.startsWith('/api/logs')), 'the logs read');
+    const from = new URLSearchParams(asked.find((u) => u.startsWith('/api/logs')).split('?')[1]).get('from');
+    assert.equal(+from, made.at, 'the window starts at the mark');
+    assert.equal(rangeSelect().value, 'mark:fresh');
+    assert.ok(rangeLabels().includes('Since fresh'));
+  } finally {
+    globalThis.fetch = served;
+    router.setQuery({ range: '' });
+    follow('#/');
+  }
+});
+
+test('a mark that is gone, or a service with no start, stays in the select, and the page shows the default window (ui.adoc#top-bar)', async () => {
+  follow('#/?range=mark:gone');
+  await until(() => rangeSelect().value === 'mark:gone', 'the range');
+  await settle(40);
+  assert.equal(rangeLabels().at(-1), 'gone (not seen), last 15 min');
+  assert.match(rangeSelect().title, /^gone \(not seen\), last 15 min\. Time range/);
+  const win = api.windowFor();
+  assert.equal(win.to - win.from, 15 * 60_000);
+
+  follow('#/?range=start&service=nobody');
+  await until(() => rangeLabels().includes('start (not seen), last 15 min'), 'the start of a service with none');
+  assert.equal(rangeSelect().value, 'start');
+
+  follow('#/?range=start');
+  await until(() => rangeLabels().includes('Since start'), 'the start of any service');
+  assert.equal(rangeSelect().title, 'Time range ([ and ] step it)');
+  follow('#/?range=mark:%20bad');
+  await until(() => rangeSelect().value === '15m', 'the default range for what is no mark name');
+  follow('#/');
+});
+
+test('the keys step from a mark to the nearest preset, and the range never names a mark again (ui.adoc#keyboard)', async () => {
+  follow('#/?range=start');
+  await until(() => rangeSelect().value === 'start', 'the range');
+  await settle(40);
+  // The mock's newest start is a little under 15 minutes old.
+  press(']');
+  assert.equal(location.hash, '#/', '15 minutes, the default range, which the hash leaves out');
+  follow('#/?range=start');
+  await until(() => rangeSelect().value === 'start', 'the range');
+  await settle(40);
+  press('[');
+  assert.equal(location.hash, '#/?range=5m');
+  follow('#/');
+});
+
+test('a mark range reads the start of a page\'s own service, and asks again once the page knows it (ui.adoc#top-bar)', async () => {
+  const { queries } = await api.queries({ limit: 200 });
+  const own = api.state.marks.find((m) => m.name === 'start' && m !== api.rangeMark('start', api.state.marks, ''));
+  const query = queries.find((q) => q.service === own.service);
+  const served = globalThis.fetch;
+  const asked = [];
+  globalThis.fetch = (url, init) => { asked.push(String(url)); return served(url, init); };
+  try {
+    follow('#/queries/' + query.queryId + '?range=start');
+    await until(() => asked.filter((u) => u.startsWith('/api/queries/')).length === 2, 'the second read');
+    const last = asked.filter((u) => u.startsWith('/api/queries/')).pop();
+    assert.equal(+new URLSearchParams(last.split('?')[1]).get('from'), own.at);
+    await settle(40);
+    assert.equal(rangeSelect().value, 'start');
+  } finally {
+    globalThis.fetch = served;
+    follow('#/');
+  }
+});
+
 test('Try again after the server came back brings the foot and the service filter back with it (ui.adoc#not-answering)', async () => {
   const served = globalThis.fetch;
   const foot = () => document.getElementById('foot-mode').textContent;
@@ -377,6 +482,10 @@ test('a recording has no Live: L does nothing, live=1 leaves the hash, and the k
     const keys = dlg.querySelectorAll('kbd').map((k) => k.textContent);
     assert.ok(keys.includes('M') && !keys.includes('L'), 'the dialog lists ' + keys.join(' '));
     dlg.close();
+    router.setQuery({ range: 'start' });
+    assert.equal(api.state.range, '15m', 'a recording reads no mark range');
+    assert.ok(!rangeLabels().includes('Since start'));
+    router.setQuery({ range: '' });
   } finally {
     api.state.recording = false;
   }

@@ -5,7 +5,7 @@ import './browser-env.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { document } from './fake-dom.js';
-import { legendItems, alignedTimes, alignTo, stackColumns, tipLeft, valueText, tickText, durationRange, countScales, COUNT_INCRS, timeTicks, timeSeries, chartBox, chartWindow, retheme, CURSOR_GROUP, markLines, markLabel } from '../../main/resources/public/assets/js/charts.js';
+import { legendItems, alignedTimes, alignTo, stackColumns, tipLeft, valueText, tickText, durationRange, countScales, COUNT_INCRS, TIME_INCRS, timeTicks, timeSeries, chartBox, chartWindow, retheme, CURSOR_GROUP, markLines, markLabel } from '../../main/resources/public/assets/js/charts.js';
 import * as fmt from '../../main/resources/public/assets/js/format.js';
 import { throughputSpec } from '../../main/resources/public/assets/js/throughput.js';
 import { state, windowFor } from '../../main/resources/public/assets/js/api.js';
@@ -210,6 +210,13 @@ test('a value axis reaches under 0 when a value does, so a gauge below zero stay
   assert.deepEqual(rangeOf([3, 7]), [0, 7 * 1.15], 'none below zero: from 0, as before');
   assert.deepEqual(rangeOf([0, 0]), [0, 1], 'a count at 0 keeps whole-number ticks');
   assert.deepEqual(rangeOf([0.2, 0.4], 'pct'), [0, 1], 'a percentage keeps its least of 1');
+});
+
+test('a time axis steps in whole seconds, so a window seconds long never prints one clock twice, and reaches years (ui.adoc#numbers-and-times)', () => {
+  assert.equal(TIME_INCRS[0], 1);
+  assert.ok(TIME_INCRS.every(Number.isInteger));
+  assert.ok(TIME_INCRS.every((step, i) => i === 0 || step > TIME_INCRS[i - 1]), 'in order, as uPlot needs them');
+  assert.ok(TIME_INCRS.at(-1) >= 10 * 365 * 86400);
 });
 
 test('a time axis names the day under its first tick before today and under the first tick of each day after', () => {

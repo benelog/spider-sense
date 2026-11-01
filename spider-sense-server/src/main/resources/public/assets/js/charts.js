@@ -108,6 +108,20 @@ export function timeTicks(splits, short, now = Date.now()) {
   });
 }
 
+const MINUTE = 60;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+/**
+ * The steps of a time axis, in seconds: whole seconds at the least, the finest the clock it prints
+ * reads, since a window that starts at a mark can be seconds long, and on to years, since uPlot
+ * draws no tick at all when none of the steps keeps its ticks apart.
+ */
+export const TIME_INCRS = [1, 2, 5, 10, 15, 30,
+  ...[1, 2, 5, 10, 15, 30].map((n) => n * MINUTE),
+  ...[1, 2, 3, 4, 6, 8, 12].map((n) => n * HOUR),
+  ...[1, 2, 3, 7, 14, 30, 60, 90, 180, 365, 730, 1825, 3650].map((n) => n * DAY)];
+
 /** Nice tick values for the time axis of a window. */
 function timeAxis(colors, opts = {}) {
   return {
@@ -117,6 +131,7 @@ function timeAxis(colors, opts = {}) {
     ticks: { stroke: withAlpha(colors.line, 0.75), width: 1, size: 4 },
     font: uiFont(),
     space: 70,
+    incrs: TIME_INCRS,
     values: (u, splits) => timeTicks(splits, opts.short),
   };
 }
