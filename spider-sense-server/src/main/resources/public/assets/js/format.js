@@ -95,6 +95,20 @@ export function time(ts, now = Date.now()) {
   return MONTHS[d.getMonth()] + ' ' + d.getDate() + ' ' + clock;
 }
 
+const SPANS = [[86400, 'd'], [3600, 'h'], [60, 'min'], [1, 's']];
+
+/** How long a window is, in its two largest units: `7 s`, `1 min 8 s`, `2 h 5 min`. */
+export function windowLength(ms) {
+  if (ms == null || Number.isNaN(ms)) return '-';
+  if (ms < 1000) return dur(ms);
+  const seconds = Math.round(ms / 1000);
+  const i = SPANS.findIndex(([size]) => seconds >= size);
+  const [size, unit] = SPANS[i];
+  const next = SPANS[i + 1];
+  const rest = next ? Math.floor((seconds % size) / next[0]) : 0;
+  return Math.floor(seconds / size) + ' ' + unit + (rest ? ' ' + rest + ' ' + next[1] : '');
+}
+
 /** Same, with milliseconds; the Logs table uses it. */
 export function timeMs(ts, now = Date.now()) {
   if (ts == null) return '-';

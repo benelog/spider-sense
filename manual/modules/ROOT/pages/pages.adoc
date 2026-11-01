@@ -149,13 +149,21 @@ Failing that, it is the two newest `start` marks of one service, its previous ru
 Two `start` marks of different services are never a pair, because services that start together say nothing about a change.
 Failing that, the page says two marks are needed, adds that two can be chosen from the lists when they hold two, makes the xref:ui.adoc#top-bar[Mark] button's dialog reachable from there, and shows the CLI's `mark before` line in a copyable block, naming the jar and the `--url` as <<copy-as-markdown,Copy CLI line>> does.
 
+A line under the bar prints both windows and their lengths, from the `before` and `after` of the answer, as in `Before 10:06:34–10:06:41 (7 s) · After 10:06:41–now (1 min 8 s)`.
+An After window that runs to `now` says so rather than the time of the last answer.
+
 Four panels follow.
 
-. *Totals* is a row of tiles, each reading `before → after` with the after value large: requests, errors, p95, and Apdex.
+. *Totals* is a row of tiles, each reading `before → after` with the after value large: requests, requests per second, errors, p95, and Apdex.
+The requests per second are the API's `rps`, with no verdict, and set two windows of different lengths side by side as the counts cannot.
 The arrow and the after value are `--err` when that side got worse, `--ok` when it got better, and plain otherwise.
 Worse means the errors grew or the p95 grew by more than 20% and 10 ms, by the API's rule, or the Apdex fell by at least 0.01 at the two decimals the tile shows, a rule of the page's own since the API gives the Apdex no verdict.
 Better is the same rule the other way, with the 20% taken of the before value, so a p95 18% faster is no change.
-A window with no request has no p95, so its side reads `—` and the p95 tile gives no verdict.
+A window with no request has no p95 and no rate, so its side reads `—` and the p95 tile gives no verdict.
+A side with fewer than 20 requests is too few to judge, a rule of the page's own that leaves the API's verdicts as they are.
+A p95 sets aside the slowest 5%, and 5% of fewer than 20 requests is less than one request, so the p95 is then the slowest request or the next one, and a single request can move the Apdex by more than 0.05.
+The line under the bar adds that side's count and `too few to judge`, as in `(7 s, 4 requests: too few to judge)`, and the p95 and Apdex tiles give no verdict and carry the same words in their captions.
+The errors tile keeps its verdict, because an error is a count and no estimate, and the tables keep the verdicts of the API, which agents read too.
 
 . *Endpoints* is a table in the API's order, worst first: a verdict chip (`worse` in `--err`, `better` in `--ok`, `new` and `gone` in `--text-muted`, `same` plain), the name with its service chip, then `calls`, `errors`, `p50`, `p95`, `max`, `db calls / request`, and `db ms / request`.
 Every cell reads `before → after`, with `—` for a side that has no value, and a pair too wide for its column puts the after value under the before one.
@@ -167,7 +175,7 @@ A row click opens the query page.
 . *Errors* lists the verdict, the type, the message, the service chip, and the counts `before → after`.
 A row click opens the error page.
 
-Live is honoured here as on every page, but only `until = now` moves with the clock.
+Live is honoured here as on every page, but only `until = now` moves with the clock, so the length and the numbers of an After window that runs to `now` grow with every tick.
 The marks stay where they are.
 
 [#map]

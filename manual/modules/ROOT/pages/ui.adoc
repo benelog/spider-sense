@@ -313,6 +313,7 @@ An axis is a count axis when it is no duration, percentage or load and every val
 A value axis is as wide as its widest tick, and 52 px at the least, so a count in the billions keeps its leading digits and stays clear of the axis label.
 A value axis starts at 0, or 15% under the lowest value when one is below 0, so a gauge that goes negative stays in the plot.
 Times read as `HH:mm:ss` within today, and `MMM d HH:mm:ss` otherwise.
+The length of a window reads in its two largest units, as in `7 s`, `1 min 8 s` or `2 h 5 min`.
 A chart's time axis reads the clock, with the day, `MMM d`, under its first tick when that tick is not today and under the first tick of each later day, and a chart's tooltip and the Scatter's selection follow the rule above.
 A feed gives the relative time, "12 s ago", a table the absolute one, and a tooltip both.
 

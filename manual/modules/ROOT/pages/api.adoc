@@ -721,6 +721,7 @@ xref:findings.adoc#resolutions[Resolutions] describes what a resolution means.
 `QuerySide` is `{ "calls", "callsPerRequest", "p95Ms", "totalMs" }`, with `callsPerRequest` `null` in a window that has no request (xref:marks-and-compare.adoc#verdicts[Verdicts]).
 A query's `statementCut` is the one of <<query-stats,QueryStats>>.
 `before` and `after` are required, and a missing one is `400`.
+In the answer, `before.to` and `after.to` are the last millisecond of each window, one before the `after` and the `until` that end them.
 
 [#check]
 === Check

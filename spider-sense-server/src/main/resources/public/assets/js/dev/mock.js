@@ -1406,7 +1406,7 @@ function errorVerdict(before, after) {
 /** The two windows side by side, with every verdict represented. */
 function compareOf(before, after, until, service) {
   const first = { from: before, to: Math.max(before, after - 1), bucketMs: 15000 };
-  const second = { from: after, to: Math.max(after, until), bucketMs: 15000 };
+  const second = { from: after, to: Math.max(after, until - 1), bucketMs: 15000 };
 
   const beforeEndpoints = new Map(endpointStats(first, service).map((e) => [e.endpointId, e]));
   const afterEndpoints = new Map(endpointStats(second, service).map((e) => [e.endpointId, e]));

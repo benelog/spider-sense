@@ -84,6 +84,19 @@ test('time is a clock within the day of now and names the day otherwise', () => 
   assert.equal(fmt.timeMs(Date.UTC(2026, 8, 25, 9, 5, 7, 42), now), '09:05:07.042');
 });
 
+test('a window\'s length reads in its two largest units (ui.adoc#numbers-and-times)', () => {
+  assert.equal(fmt.windowLength(7000), '7 s');
+  assert.equal(fmt.windowLength(7400), '7 s');
+  assert.equal(fmt.windowLength(68000), '1 min 8 s');
+  assert.equal(fmt.windowLength(120000), '2 min');
+  assert.equal(fmt.windowLength(59600), '1 min', 'the unit is picked on the rounded value');
+  assert.equal(fmt.windowLength(2 * 3600000 + 5 * 60000 + 30000), '2 h 5 min');
+  assert.equal(fmt.windowLength(3600000), '1 h');
+  assert.equal(fmt.windowLength(3 * 86400000 + 4 * 3600000), '3 d 4 h');
+  assert.equal(fmt.windowLength(400), '400 ms');
+  assert.equal(fmt.windowLength(null), '-');
+});
+
 test('full, clock and offset', () => {
   assert.equal(fmt.full(Date.UTC(2026, 0, 2, 3, 4, 5, 6)), 'Jan 2 2026 03:04:05.006');
   assert.equal(fmt.clock(Date.UTC(2026, 0, 2, 3, 4, 5)), '03:04:05');

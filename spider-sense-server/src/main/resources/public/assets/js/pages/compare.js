@@ -8,7 +8,7 @@ import { pageLoader } from '../page.js';
 import { commandLine } from '../copyas.js';
 import { oneLineSql, storedSql } from '../sql.js';
 import { errorTypeColumn, messageColumn, serviceColumn, fitTable } from '../columns.js';
-import { count, dur, rate, apdex, time } from '../format.js';
+import { count, counted, dur, rate, apdex, time, windowLength } from '../format.js';
 
 const VERDICTS = ['worse', 'new', 'same', 'better', 'gone'];
 
@@ -68,14 +68,34 @@ export function verdictOf(kind, before, after) {
   return 'same';
 }
 
-function compareTile(caption, before, after, format, verdict) {
+function compareTile(caption, before, after, format, verdict, note) {
   const fmt = (v) => (v === null || v === undefined ? '—' : format(v));
   return h('div.stat.cmp-tile', { class: 'is-' + (verdict || 'same') },
     h('div.cmp-tile-value',
       h('span.cmp-before', fmt(before)),
       h('span.cmp-arrow', '→'),
       h('span.cmp-after', fmt(after))),
-    h('div.stat-caption', caption));
+    h('div.stat-caption', caption, note ? h('span.cmp-few', ' · ' + note) : null));
+}
+
+/** 5% of fewer requests than this is less than one request, so a p95 cannot set the slowest aside. */
+const MIN_REQUESTS = 20;
+const TOO_FEW = 'too few to judge';
+
+/** A side too small to judge (pages.adoc#compare), the page's rule: the API's verdicts stay as they are. */
+function tooFew(totals) {
+  return totals.requests != null && totals.requests < MIN_REQUESTS;
+}
+
+/**
+ * `Before 10:06:34–10:06:41 (7 s)`, a window of the API's. Its `to` is the last millisecond in the
+ * window, one before the moment that ends it. `open` is a window that runs to now, which Live moves.
+ */
+function windowText(label, { from, to }, totals, open) {
+  const end = to + 1;
+  return h('span.cmp-window', label + ' ' + time(from) + '–' + (open ? 'now' : time(end)) + ' (' + windowLength(end - from),
+    tooFew(totals) ? h('span.cmp-few', ', ' + counted(totals.requests, 'request') + ': ' + TOO_FEW) : null,
+    ')');
 }
 
 /** `name · HH:mm:ss · service`, and the epoch when two marks share a name. */
@@ -119,10 +139,12 @@ export function render(root, ctx) {
     h('label', h('span', 'Until'), untilSelect),
     compareBtn);
 
+  const windows = h('div.cmp-windows');
+  windows.hidden = true;
   const tiles = h('div.stat-row.cmp-tiles');
   const body = h('div', spinner());
   const page = h('div', { style: { display: 'grid', gap: 'var(--gap)' } },
-    panel({ class: 'cmp-panel' }, bar), tiles, body);
+    panel({ class: 'cmp-panel' }, bar, windows), tiles, body);
   root.appendChild(page);
 
   function apply() {
@@ -165,6 +187,7 @@ export function render(root, ctx) {
   }
 
   function needMarks() {
+    windows.hidden = true;
     tiles.hidden = true;
     built = false;
     const listed = (api.state.marks || []).length >= 2;
@@ -228,19 +251,29 @@ export function render(root, ctx) {
     return nodes[key].panel;
   }
 
-  function paint() {
+  function paint(chosen) {
     const totals = (data && data.totals) || {};
     const before = totals.before || {};
     const after = totals.after || {};
-    // A side with no request has no p95 (the API's null): it reads — and has no verdict.
+    // A side with no request has no p95 and no rate (the API's null and 0): it reads — and has no verdict.
     const p95Of = (side) => (side.requests ? side.p95Ms : null);
+    const rateOf = (side) => (side.requests ? side.rps : null);
     const p95Before = p95Of(before), p95After = p95Of(after);
+    const few = tooFew(before) || tooFew(after);
+    // A p95 and an Apdex estimate the whole, so a side too small has them unjudged. Errors are counted.
+    const estimate = (caption, kind, from, to, format) =>
+      compareTile(caption, from, to, format, few ? 'same' : verdictOf(kind, from, to), few ? TOO_FEW : null);
+    windows.hidden = false;
+    fill(windows,
+      windowText('Before', data.before, before, false), ' · ',
+      windowText('After', data.after, after, !chosen.until));
     tiles.hidden = false;
     fill(tiles,
       compareTile('requests', before.requests, after.requests, count, 'same'),
+      compareTile('requests per second', rateOf(before), rateOf(after), (v) => rate(v) + '/s', 'same'),
       compareTile('errors', before.errors, after.errors, count, verdictOf('errors', before.errors, after.errors)),
-      compareTile('p95', p95Before, p95After, dur, verdictOf('p95', p95Before, p95After)),
-      compareTile('apdex', before.apdex, after.apdex, apdex, verdictOf('apdex', before.apdex, after.apdex)));
+      estimate('p95', 'p95', p95Before, p95After, dur),
+      estimate('apdex', 'apdex', before.apdex, after.apdex, apdex));
 
     const endpoints = paintTable('endpoints', 'Endpoints', endpointColumns, (data && data.endpoints) || [], {
       rowKey: (r) => r.endpointId,
@@ -266,12 +299,13 @@ export function render(root, ctx) {
   // Newest wins: a slow answer to the selectors before the last change never paints over it.
   const loader = pageLoader({
     fetch: (chosen) => api.compare({ before: chosen.before, after: chosen.after, until: chosen.until || undefined }),
-    paint: (res) => { data = res; paint(); },
+    paint: (res, chosen) => { data = res; paint(chosen); },
     body,
     retry: () => load(),
     onError: () => {
       delete nodes.endpoints; delete nodes.queries; delete nodes.errors;
       built = false;
+      windows.hidden = true;
       tiles.hidden = true;
     },
   });

@@ -47,13 +47,15 @@ test('a side without data has no verdict', () => {
 
 // --- the page --------------------------------------------------------------------------
 
-const server = { marks: [], totals: null, asked: [] };
+const today = (hours, minutes, seconds) => new Date().setHours(hours, minutes, seconds, 0);
+const server = { marks: [], totals: null, asked: [], windows: null, rows: {} };
 
 function answer(url) {
   if (url.pathname === '/api/marks') return { marks: server.marks };
   if (url.pathname === '/api/compare') {
     server.asked.push({ before: url.searchParams.get('before'), after: url.searchParams.get('after') });
-    return { totals: server.totals, endpoints: [], queries: [], errors: [] };
+    const windows = server.windows || { before: { from: 1000, to: 1999 }, after: { from: 2000, to: 2999 } };
+    return { ...windows, totals: server.totals, endpoints: [], queries: [], errors: [], ...server.rows };
   }
   return {};
 }
@@ -73,6 +75,9 @@ async function openCompare(query = {}) {
   await settle();
   return { root, instance };
 }
+
+const tileOf = (root, caption) => root.querySelectorAll('.cmp-tile')
+  .find((t) => t.querySelector('.stat-caption').textContent.split(' · ')[0] === caption);
 
 const twoMarks = [{ id: 2, at: 2000, name: 'after' }, { id: 1, at: 1000, name: 'before' }];
 const someTotals = { requests: 10, errors: 0, p95Ms: 50, apdex: 1 };
@@ -185,8 +190,132 @@ test('a before window without a request has no p95, and the tile calls nothing w
   // the API's totals over no request: no p95 and no Apdex
   server.totals = { before: { requests: 0, errors: 0, p95Ms: null, apdex: null }, after: { requests: 201, errors: 0, p95Ms: 285, apdex: 0.97 } };
   const { root, instance } = await openCompare();
-  const tile = root.querySelectorAll('.cmp-tile').find((t) => t.querySelector('.stat-caption').textContent === 'p95');
+  const tile = tileOf(root, 'p95');
   assert.equal(tile.querySelector('.cmp-before').textContent, '—');
   assert.ok(tile.classList.contains('is-same'), tile.className);
+  assert.equal(tileOf(root, 'requests per second').querySelector('.cmp-before').textContent, '—');
+  instance.destroy();
+});
+
+// --- the two windows (pages.adoc#compare) -------------------------------------------------
+
+/** The API's bounds for `[before, after)` and `[after, until)`: each `to` is one before the moment that ends it. */
+const bounds = (before, after, until) => ({ before: { from: before, to: after - 1 }, after: { from: after, to: until - 1 } });
+
+const plenty = { requests: 200, errors: 0, rps: 2, p95Ms: 50, apdex: 1 };
+
+async function openWindows(windows, totals, query) {
+  server.marks = twoMarks;
+  server.windows = windows;
+  server.totals = totals;
+  const opened = await openCompare(query);
+  return { ...opened, line: () => opened.root.querySelector('.cmp-windows') };
+}
+
+test('the line under the bar prints both windows and their lengths', async () => {
+  const windows = bounds(today(10, 6, 34), today(10, 6, 41), today(10, 7, 49));
+  const { line, instance } = await openWindows(windows, { before: plenty, after: plenty });
+  assert.equal(line().textContent, 'Before 10:06:34–10:06:41 (7 s) · After 10:06:41–now (1 min 8 s)');
+  instance.destroy();
+});
+
+test('a Live tick moves the printed After window with the clock, and the Before window stays', async () => {
+  const before = today(10, 6, 34), after = today(10, 6, 41);
+  const { line, instance } = await openWindows(bounds(before, after, today(10, 7, 49)), { before: plenty, after: plenty });
+  server.windows = bounds(before, after, today(10, 8, 1));
+  instance.refresh();
+  await settle();
+  assert.equal(line().textContent, 'Before 10:06:34–10:06:41 (7 s) · After 10:06:41–now (1 min 20 s)');
+  instance.destroy();
+});
+
+test('an until that is a mark ends the After window at that mark, not at now', async () => {
+  const windows = bounds(today(10, 6, 34), today(10, 6, 41), today(10, 6, 51));
+  const { line, instance } = await openWindows(windows, { before: plenty, after: plenty }, { before: 'before', after: 'after', until: 'later' });
+  assert.equal(line().textContent, 'Before 10:06:34–10:06:41 (7 s) · After 10:06:41–10:06:51 (10 s)');
+  instance.destroy();
+});
+
+test('a window of another day names the day', async () => {
+  const yesterday = new Date(today(10, 6, 34) - 86400000);
+  const label = yesterday.toLocaleString('en-US', { month: 'short', day: 'numeric' });
+  const { line, instance } = await openWindows(bounds(+yesterday, +yesterday + 7000, Date.now()), { before: plenty, after: plenty });
+  assert.match(line().textContent, new RegExp(`^Before ${label} 10:06:34–${label} 10:06:41 \\(7 s\\) · After ${label} 10:06:41–now`));
+  instance.destroy();
+});
+
+test('the line goes when the page falls back to its guidance', async () => {
+  const { line, instance } = await openWindows(bounds(1000, 2000, 3000), { before: plenty, after: plenty });
+  assert.equal(line().hidden, false);
+  server.marks = [];
+  const api = await import(JS + 'api.js');
+  const router = await import(JS + 'router.js');
+  api.state.marks = [];
+  router.replace('/compare', {});
+  instance.refresh();
+  await settle();
+  assert.equal(line().hidden, true);
+  instance.destroy();
+});
+
+test('a rate stands beside the requests, so windows of different lengths can be read together', async () => {
+  const { root, instance } = await openWindows(bounds(1000, 2000, 3000), {
+    before: { ...plenty, requests: 4, rps: 0.57 }, after: { ...plenty, requests: 162, rps: 2.38 },
+  });
+  const captions = root.querySelectorAll('.cmp-tile').map((t) => t.querySelector('.stat-caption').textContent.split(' · ')[0]);
+  assert.deepEqual(captions, ['requests', 'requests per second', 'errors', 'p95', 'apdex']);
+  const tile = tileOf(root, 'requests per second');
+  assert.equal(tile.querySelector('.cmp-before').textContent, '0.57/s');
+  assert.equal(tile.querySelector('.cmp-after').textContent, '2.38/s');
+  assert.ok(tile.classList.contains('is-same'), tile.className);
+  instance.destroy();
+});
+
+test('a side under 20 requests is marked with its count, and the p95 and the Apdex give no verdict', async () => {
+  const windows = bounds(today(10, 6, 34), today(10, 6, 41), today(10, 7, 49));
+  const { root, line, instance } = await openWindows(windows, {
+    before: { requests: 4, errors: 0, rps: 0.57, p95Ms: 123, apdex: 1 },
+    after: { requests: 162, errors: 9, rps: 2.38, p95Ms: 505, apdex: 0.91 },
+  });
+  assert.equal(line().textContent, 'Before 10:06:34–10:06:41 (7 s, 4 requests: too few to judge) · After 10:06:41–now (1 min 8 s)');
+  for (const caption of ['p95', 'apdex']) {
+    const tile = tileOf(root, caption);
+    assert.ok(tile.classList.contains('is-same'), caption + ': ' + tile.className);
+    assert.equal(tile.querySelector('.stat-caption').textContent, caption + ' · too few to judge');
+    assert.notEqual(tile.querySelector('.cmp-before').textContent, '—', 'the number still prints');
+  }
+  assert.ok(tileOf(root, 'errors').classList.contains('is-worse'), 'an error is a count and no estimate');
+  instance.destroy();
+});
+
+test('the after side is marked as the before side is, and one request takes the singular', async () => {
+  const { line, instance } = await openWindows(bounds(today(10, 0, 0), today(10, 1, 0), today(10, 2, 0)), {
+    before: plenty, after: { ...plenty, requests: 1 },
+  });
+  assert.match(line().textContent, /After .*\(1 min, 1 request: too few to judge\)$/);
+  assert.doesNotMatch(line().textContent, /Before [^·]*too few/);
+  instance.destroy();
+});
+
+test('20 requests on a side are enough to judge, and 19 are not', async () => {
+  const worse = { ...plenty, p95Ms: 500 };
+  const at = (requests) => openWindows(bounds(1000, 2000, 3000), { before: { ...plenty, requests }, after: { ...worse, requests: 200 } });
+  const enough = await at(20);
+  assert.ok(tileOf(enough.root, 'p95').classList.contains('is-worse'));
+  assert.doesNotMatch(enough.line().textContent, /too few/);
+  enough.instance.destroy();
+  const short = await at(19);
+  assert.ok(tileOf(short.root, 'p95').classList.contains('is-same'));
+  assert.match(short.line().textContent, /19 requests: too few to judge/);
+  short.instance.destroy();
+});
+
+test('the tables keep the API\'s verdicts, whatever the size of a side', async () => {
+  const side = { calls: 4, errors: 0, p50Ms: 1, p95Ms: 2, maxMs: 3, dbCallsPerRequest: 1, dbMsPerRequest: 1 };
+  server.rows = { endpoints: [{ endpointId: 'e1', service: 's', name: 'GET /a', verdict: 'worse', before: side, after: { ...side, errors: 1 } }] };
+  const few = { ...plenty, requests: 4 };
+  const { root, instance } = await openWindows(bounds(1000, 2000, 3000), { before: few, after: few });
+  server.rows = {};
+  assert.ok(root.querySelector('.verdict-worse'), 'the chip reads the API');
   instance.destroy();
 });

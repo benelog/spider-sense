@@ -824,6 +824,9 @@ tr.is-acked:not(:hover) .sev-dot, tr.is-acked:not(:hover) .dot { opacity: 0.55; 
 .cmp-bar label { gap: 6px; }
 .cmp-bar select { max-width: 240px; }
 
+.cmp-windows { padding: 0 14px 10px; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.cmp-few { color: var(--warn-text); }
+
 .cmp-tiles { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
 .cmp-tile-value { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
 .cmp-before { font-size: 13px; color: var(--text-muted); }
