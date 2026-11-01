@@ -429,35 +429,43 @@ export function topBarHeight() {
 export function table(columns, opts = {}) {
   const role = (name) => (opts.roles ? name : null);
   const wrap = h('div.table-wrap');
+  const scroller = h('div.table-scroll');
   const t = h('table.table', { role: role('table') });
   const thead = h('thead', { role: role('rowgroup') });
-  const tr = h('tr', { role: role('row') });
-  for (const col of columns) {
-    const th = h('th', {
-      class: [alignClass(col), col.sortable !== false && opts.onSort ? 'sortable' : null].filter(Boolean).join(' ') || null,
-      style: col.width ? { width: col.width } : null,
-      scope: 'col',
-      role: role('columnheader'),
-    });
-    const sortable = col.sortable !== false && opts.onSort;
-    const sortKey = col.sortKey || col.key;
-    if (sortable) {
-      const active = opts.sort && opts.sort.key === sortKey;
-      const dir = active ? opts.sort.dir : null;
-      th.setAttribute('aria-sort', active ? (dir === 'asc' ? 'ascending' : 'descending') : 'none');
-      const btn = h('button.th-btn', { type: 'button', onclick: () => opts.onSort(sortKey) },
-        col.label, h('span.sort-mark', active ? (dir === 'asc' ? '▲' : '▼') : ''));
-      th.appendChild(btn);
-    } else {
-      th.textContent = col.label;
+
+  /** The header row; a `copy` of it (wrap.headTable) keeps its buttons out of the tab order. */
+  function headRow(copy) {
+    const tr = h('tr', { role: role('row') });
+    for (const col of columns) {
+      const th = h('th', {
+        class: [alignClass(col), col.sortable !== false && opts.onSort ? 'sortable' : null].filter(Boolean).join(' ') || null,
+        style: col.width ? { width: col.width } : null,
+        scope: 'col',
+        role: role('columnheader'),
+      });
+      const sortable = col.sortable !== false && opts.onSort;
+      const sortKey = col.sortKey || col.key;
+      if (sortable) {
+        const active = opts.sort && opts.sort.key === sortKey;
+        const dir = active ? opts.sort.dir : null;
+        th.setAttribute('aria-sort', active ? (dir === 'asc' ? 'ascending' : 'descending') : 'none');
+        const btn = h('button.th-btn', { type: 'button', tabindex: copy ? -1 : null, onclick: () => opts.onSort(sortKey) },
+          col.label, h('span.sort-mark', active ? (dir === 'asc' ? '▲' : '▼') : ''));
+        th.appendChild(btn);
+      } else {
+        th.textContent = col.label;
+      }
+      tr.appendChild(th);
     }
-    tr.appendChild(th);
+    return tr;
   }
-  thead.appendChild(tr);
+
+  thead.appendChild(headRow(false));
   t.appendChild(thead);
   const tbody = h('tbody', { role: role('rowgroup') });
   t.appendChild(tbody);
-  wrap.appendChild(t);
+  scroller.appendChild(t);
+  wrap.appendChild(scroller);
 
   const expanded = opts.expanded || new Set();
   const keyOf = (row, i) => String(opts.rowKey ? opts.rowKey(row, i) : i);
@@ -548,6 +556,8 @@ export function table(columns, opts = {}) {
     return wrap;
   };
   wrap.setRows(opts.rows);
+  /** The head alone in a table of its own, for the copy of it fitTable sticks to the page. */
+  wrap.headTable = () => h('table.table', h('thead', headRow(true)));
   return wrap;
 }
 

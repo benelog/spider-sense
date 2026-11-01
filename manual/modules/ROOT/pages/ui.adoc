@@ -401,9 +401,11 @@ The endpoint, query and error pages each name their one service in the header, s
 A trace row on them gives chips only for the other services in the trace.
 A table that scrolls sideways fades at the edge there is more of, and the fade goes once that edge is reached.
 A table that fits its panel keeps its header in view on a long page, stuck under the top bar.
-A row the keyboard reaches scrolls clear of both.
-A table that scrolls sideways, in a narrower window or beside an open drawer, does not: its header leaves with the page.
+A table that scrolls sideways, in a narrower window or beside an open drawer, does the same with a copy of its header, which shows once the header reaches the top bar.
+The copy has the header's columns and follows the table's sideways scroll, without a scrollbar of its own, and its sort buttons sort as the header's do.
+It serves the eye and the pointer only: a screen reader and the keyboard meet the header itself.
 The two swap as the panel's width changes.
+A row the keyboard reaches scrolls clear of the top bar and of a stuck header.
 
 [#accessibility]
 === Accessibility

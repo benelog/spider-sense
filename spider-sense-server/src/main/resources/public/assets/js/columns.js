@@ -2,7 +2,7 @@
 // (a query group, an error group, a time, a duration, a count, a service). The factories leave
 // `sortable` out, so a column sorts in a table that sorts; pass { sortable: false } to stop it.
 
-import { h, serviceChip } from './ui.js';
+import { h, serviceChip, topBarHeight } from './ui.js';
 import { detailLink } from './router.js';
 import { oneLineSql, storedSql } from './sql.js';
 import { dur, count, rel, bothTimes, truncate, truncateStart, splitType } from './format.js';
@@ -89,7 +89,8 @@ export function countColumn(key, label, width = '72px', extra = {}) {
  * Makes a list table fit its panel (ui.adoc#narrow-screens): the columns keep their widths, the
  * wide one takes the rest and cuts its text, but never gets less than `wideMin`, below which
  * the table scrolls sideways instead. While it fits, `table-sticky` lets its header stick under
- * the top bar: a window or a drawer can take that width away at any time. Returns the table's wrap.
+ * the top bar, and while it scrolls a copy of the header does: a window or a drawer can take that
+ * width away at any time. Returns the table's wrap.
  */
 export function fitTable(node, columns, wideMin = 200) {
   const needs = columns.reduce((sum, col) => sum + (parseFloat(col.width) || 0), 0) + wideMin;
@@ -97,9 +98,46 @@ export function fitTable(node, columns, wideMin = 200) {
   const t = node.querySelector('table');
   if (t) t.style.minWidth = needs + 'px';
   if (typeof ResizeObserver === 'function') {
-    new ResizeObserver(() => node.classList.toggle('table-sticky', needs <= node.clientWidth)).observe(node);
+    let setFits = null;
+    new ResizeObserver(() => {
+      const width = node.clientWidth;
+      const fits = needs <= width;
+      node.classList.toggle('table-sticky', fits);
+      // A table gone from the page, or in a hidden tab, measures 0 and shows no header to copy.
+      if (width && !fits && !setFits) setFits = stickyHeadCopy(node, needs);
+      if (setFits) setFits(fits);
+    }).observe(node);
   }
   return node;
+}
+
+/**
+ * The header of a table that scrolls sideways (ui.adoc#narrow-screens). `sticky` cannot reach the
+ * page's scroll from inside a scroller, so a copy outside it shows, over the rows, once the head
+ * reaches the top bar. Its columns are the head's: the same widths in a fixed layout at the same
+ * width and minimum, whatever the rows. It is for the eye and the pointer, and a screen reader
+ * and the keyboard meet the head itself. Returns what tells it whether the table fits.
+ */
+function stickyHeadCopy(node, minWidth) {
+  const scroller = node.querySelector('.table-scroll');
+  const head = node.headTable();
+  head.style.minWidth = minWidth + 'px';
+  const copy = h('div.head-copy', { 'aria-hidden': 'true' }, head);
+  const track = h('div.head-track', copy);
+  const edge = h('div.head-edge');
+  node.append(edge, track);
+  let fits = false;
+  const paint = () => {
+    track.hidden = fits || edge.getBoundingClientRect().top >= topBarHeight();
+    copy.scrollLeft = scroller.scrollLeft;
+  };
+  scroller.addEventListener('scroll', () => { copy.scrollLeft = scroller.scrollLeft; }, { passive: true });
+  // It clips rather than scrolls, so a sideways wheel over it has to reach the table.
+  copy.addEventListener('wheel', (e) => { scroller.scrollLeft += e.deltaX; }, { passive: true });
+  if (typeof IntersectionObserver === 'function') {
+    new IntersectionObserver(paint, { rootMargin: -topBarHeight() + 'px 0px 0px 0px' }).observe(edge);
+  }
+  return (nowFits) => { fits = nowFits; paint(); };
 }
 
 /**

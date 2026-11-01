@@ -2,6 +2,8 @@
 import './browser-env.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { table } from '../../main/resources/public/assets/js/ui.js';
 import {
   statementColumn, errorTypeColumn, messageColumn, loggerColumn, seenColumn, durationColumn, countColumn, fitTable, endpointCell,
 } from '../../main/resources/public/assets/js/columns.js';
@@ -79,31 +81,144 @@ test('fitTable fixes the layout and keeps the wide column at least its minimum (
   assert.equal(wrap.querySelector('table').style.minWidth, '324px');
 });
 
-test('a table sticks its header only while it fits, and lets go when its panel narrows (ui.adoc#narrow-screens)', () => {
+/**
+ * A fit table of 324 px under a top bar of 52, with observers the test drives: `resizeTo` measures
+ * the wrap and tells the ResizeObserver, and `scrolled` tells the IntersectionObserver.
+ */
+function observedTable(run, opts = {}) {
   const observed = [];
+  const edges = [];
+  const style = globalThis.getComputedStyle;
   globalThis.ResizeObserver = class {
     constructor(callback) { this.callback = callback; }
     observe(target) { observed.push({ target, resize: this.callback }); }
   };
+  globalThis.IntersectionObserver = class {
+    constructor(callback, init) { this.callback = callback; this.init = init; }
+    observe(target) { edges.push({ target, init: this.init, cross: this.callback }); }
+  };
+  globalThis.getComputedStyle = () => ({ ...style(), getPropertyValue: (name) => (name === '--top' ? '52px' : '') });
   try {
-    const wrap = document.createElement('div');
-    wrap.appendChild(document.createElement('table'));
     const columns = [statementColumn(), durationColumn('avgMs', 'avg', '70px'), countColumn('calls', 'Calls', '54px')];
+    const wrap = table(columns, { rows: [], ...opts });
     fitTable(wrap, columns, 200);
-    assert.equal(observed.length, 1);
-    assert.equal(observed[0].target, wrap);
     const resizeTo = (width) => {
       Object.defineProperty(wrap, 'clientWidth', { value: width, configurable: true });
       observed[0].resize();
-      return wrap.classList.contains('table-sticky');
     };
-    assert.equal(resizeTo(800), true, 'it needs 324 px');
-    assert.equal(resizeTo(324), true, 'it fits to the pixel');
-    assert.equal(resizeTo(323), false, 'one pixel less and it scrolls sideways, so it may not clip');
-    assert.equal(resizeTo(800), true, 'a wider panel gives the header back');
+    run({
+      wrap, observed, edges, resizeTo,
+      /** The page scrolled so that the head starts at `top`, and the observer saying so. */
+      scrolled(top) {
+        edges[0].target.getBoundingClientRect = () => ({ top });
+        edges[0].cross();
+      },
+      copy: () => wrap.querySelector('.head-copy'),
+      track: () => wrap.querySelector('.head-track'),
+      scroller: wrap.querySelector('.table-scroll'),
+    });
   } finally {
     delete globalThis.ResizeObserver;
+    delete globalThis.IntersectionObserver;
+    globalThis.getComputedStyle = style;
   }
+}
+
+test('a table sticks its header only while it fits, and lets go when its panel narrows (ui.adoc#narrow-screens)', () => {
+  observedTable(({ wrap, observed, resizeTo }) => {
+    assert.equal(observed.length, 1);
+    assert.equal(observed[0].target, wrap);
+    const sticks = (width) => {
+      resizeTo(width);
+      return wrap.classList.contains('table-sticky');
+    };
+    assert.equal(sticks(800), true, 'it needs 324 px');
+    assert.equal(sticks(324), true, 'it fits to the pixel');
+    assert.equal(sticks(323), false, 'one pixel less and it scrolls sideways, so it may not clip');
+    assert.equal(sticks(800), true, 'a wider panel gives the header back');
+  });
+});
+
+test('a table that fits has no copy of its head, and a narrower panel gives it one (ui.adoc#narrow-screens)', () => {
+  observedTable(({ wrap, resizeTo, copy, scroller }) => {
+    resizeTo(800);
+    assert.equal(copy(), null, 'its own header sticks');
+    resizeTo(323);
+    assert.equal(copy().querySelector('table').style.minWidth, '324px', 'as wide as the table, so a fixed layout gives it the same columns');
+    assert.deepEqual(copy().querySelectorAll('th').map((th) => [th.textContent, th.style.width]),
+      wrap.querySelector('thead').querySelectorAll('th').map((th) => [th.textContent, th.style.width]));
+    assert.equal(scroller.contains(copy()), false, 'outside what scrolls, or it could not stick to the page');
+    assert.equal(wrap.querySelector('table'), scroller.querySelector('table'), 'the first table in the wrap is still the table');
+  });
+});
+
+test('the copy shows while the head is past the top bar and the table does not fit (ui.adoc#narrow-screens)', () => {
+  observedTable(({ edges, resizeTo, scrolled, track }) => {
+    resizeTo(323);
+    assert.equal(edges[0].init.rootMargin, '-52px 0px 0px 0px', 'the observer sees the page below the top bar');
+    scrolled(52);
+    assert.equal(track().hidden, true, 'the head has reached the top bar and is all there');
+    scrolled(51);
+    assert.equal(track().hidden, false, 'it has started under the top bar');
+    resizeTo(800);
+    assert.equal(track().hidden, true, 'the head sticks by itself again');
+    resizeTo(323);
+    assert.equal(track().hidden, false);
+    scrolled(400);
+    assert.equal(track().hidden, true);
+  });
+});
+
+test('a table rebuilt under a page scrolled past its head has its copy at once, as a sort does (ui.adoc#narrow-screens)', () => {
+  observedTable(({ resizeTo, track }) => {
+    resizeTo(323);
+    assert.equal(track().hidden, false, 'browser-env puts everything at 0, past a top bar of 52');
+  });
+});
+
+test('a table that measures nothing, gone from the page or in a hidden tab, gets no copy', () => {
+  observedTable(({ resizeTo, copy }) => {
+    resizeTo(0);
+    assert.equal(copy(), null);
+  });
+});
+
+test('the copy is hidden from a screen reader and the tab order, and its buttons sort as the head\'s do (ui.adoc#narrow-screens)', () => {
+  const sorted = [];
+  observedTable(({ wrap, resizeTo, copy }) => {
+    resizeTo(323);
+    assert.equal(copy().getAttribute('aria-hidden'), 'true');
+    const buttons = copy().querySelectorAll('button');
+    assert.deepEqual(buttons.map((b) => b.textContent), ['Statement', 'avg▼', 'Calls']);
+    assert.deepEqual(buttons.map((b) => b.getAttribute('tabindex')), ['-1', '-1', '-1']);
+    buttons[1].click();
+    buttons[2].click();
+    assert.deepEqual(sorted, ['avgMs', 'calls']);
+    assert.deepEqual(wrap.querySelector('thead').querySelectorAll('button').map((b) => b.getAttribute('tabindex')), [null, null, null],
+      'the head itself stays in the tab order');
+  }, { sort: { key: 'avgMs', dir: 'desc' }, onSort: (key) => sorted.push(key) });
+});
+
+test('the copy follows the table\'s sideways scroll, and a sideways wheel over it reaches the table (ui.adoc#narrow-screens)', () => {
+  observedTable(({ resizeTo, copy, scroller }) => {
+    scroller.scrollLeft = 0;
+    resizeTo(323);
+    scroller.scrollLeft = 120;
+    scroller.dispatch('scroll');
+    assert.equal(copy().scrollLeft, 120);
+    copy().dispatch('wheel', { deltaX: 30 });
+    assert.equal(scroller.scrollLeft, 150);
+  });
+});
+
+test('the copy stays out of the page: it clips, it lets the pointer through, and it stops at the last row (ui.adoc#narrow-screens)', () => {
+  const css = readFileSync(new URL('../../main/resources/public/assets/app.css', import.meta.url), 'utf8');
+  const rule = (selector) => (css.match(new RegExp('^\\s*' + selector.replace(/[.>]/g, '\\$&') + ' \\{([^}]*)\\}', 'm')) || [])[1];
+  assert.match(rule('.head-copy'), /position: sticky; top: var\(--top\); overflow: hidden/, 'no scrollbar of its own');
+  assert.match(rule('.head-track'), /position: absolute; inset: 0;.*pointer-events: none/, 'as tall as the wrap, and only the copy takes a click');
+  assert.match(rule('.table-wrap'), /position: relative/);
+  assert.equal(rule('.f-table .head-track').trim(), 'display: none;', 'a table shown as cards has no columns to name');
+  assert.match(rule('.table-sticky > .table-scroll'), /overflow-x: clip/, 'a table that fits keeps its own header stuck');
 });
 
 test('endpointCell links an endpoint with a page and leaves the others plain (api.adoc#callers)', () => {

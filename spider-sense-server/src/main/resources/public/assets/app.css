@@ -367,7 +367,8 @@ a.stat-link:focus-visible, a.hist-link:focus-visible { outline: 2px solid var(--
 
 /* ---------- tables ---------- */
 
-.table-wrap { overflow-x: auto; }
+.table-wrap { position: relative; min-width: 0; }
+.table-scroll { overflow-x: auto; }
 .table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .table th {
   position: sticky; top: 0; z-index: 1;
@@ -916,6 +917,7 @@ tr.is-acked:not(:hover) .sev-dot, tr.is-acked:not(:hover) .dot { opacity: 0.55; 
     position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
     overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
   }
+  .f-table .head-track { display: none; }
   .f-table tbody tr.clickable {
     position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 9px 14px 9px 34px;
     border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
@@ -1051,25 +1053,31 @@ kbd {
 
 /* Fixed column widths: the wide column takes what the others leave and cuts its text, and no
    other cell can widen the table past its panel. */
-.table-fit > .table { table-layout: fixed; }
-.table-fit > .table th.wide, .table-fit > .table td.wide { width: auto; min-width: 0; }
-.table-fit > .table td { overflow: hidden; text-overflow: ellipsis; padding-left: 6px; padding-right: 6px; }
-.table-fit > .table th .th-btn, .table-fit > .table th:not(.sortable) { padding-left: 6px; padding-right: 6px; }
-.table-fit > .table td:first-child, .table-fit > .table th:first-child:not(.sortable), .table-fit > .table th:first-child .th-btn { padding-left: 10px; }
-.table-fit > .table td:last-child, .table-fit > .table th:last-child:not(.sortable), .table-fit > .table th:last-child .th-btn { padding-right: 10px; }
-.table-fit > .table td > * { max-width: 100%; }
+.table-fit .table { table-layout: fixed; }
+.table-fit .table th.wide, .table-fit .table td.wide { width: auto; min-width: 0; }
+.table-fit .table td { overflow: hidden; text-overflow: ellipsis; padding-left: 6px; padding-right: 6px; }
+.table-fit .table th .th-btn, .table-fit .table th:not(.sortable) { padding-left: 6px; padding-right: 6px; }
+.table-fit .table td:first-child, .table-fit .table th:first-child:not(.sortable), .table-fit .table th:first-child .th-btn { padding-left: 10px; }
+.table-fit .table td:last-child, .table-fit .table th:last-child:not(.sortable), .table-fit .table th:last-child .th-btn { padding-right: 10px; }
+.table-fit .table td > * { max-width: 100%; }
 .table-fit .ba { flex-wrap: wrap; justify-content: flex-end; white-space: normal; row-gap: 0; }
 .table-fit .ba > span { white-space: nowrap; }
 .table-fit td.wide > .row { flex-wrap: nowrap; }
 .table-fit td.wide > .row > .cell-ellipsis { min-width: 0; }
 .table-fit td.wide > .row > .chip { flex: none; }
 .table-fit td:not(.wide) > .row > .chip:not(.chip-dot) { display: inline-block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-/* A wrap that scrolls is the scroll container its header sticks to, and it never scrolls down,
-   so a header sticks to the page only in a wrap that clips: a table that fits. A table that
-   scrolls sideways keeps top: 0, since a top bar's height there would push the header down its
-   own rows. A collapsed border stays with the table, so the line under a stuck header is a shadow. */
-.table-sticky { overflow-x: clip; }
-.table-sticky > .table th { top: var(--top); border-bottom: 0; box-shadow: inset 0 -1px 0 var(--line); }
+/* A table-scroll is the scroll container its header sticks to, and it never scrolls down, so a
+   header sticks to the page only in one that clips: a table that fits. A table that scrolls
+   sideways keeps top: 0, since a top bar's height there would push the header down its own rows.
+   A collapsed border stays with the table, so the line under a stuck header is a shadow. */
+.table-sticky > .table-scroll { overflow-x: clip; }
+.table-sticky .table th { top: var(--top); border-bottom: 0; box-shadow: inset 0 -1px 0 var(--line); }
+/* A table that scrolls sideways sticks a copy of its header instead (columns.js). The track spans
+   the wrap, out of the flow and of the pointer's way, so the copy stops at the table's last row.
+   The edge is where the header starts, which tells when the copy shows. */
+.head-track { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.head-copy { position: sticky; top: var(--top); overflow: hidden; pointer-events: auto; }
+.head-edge { position: absolute; top: 0; left: 0; width: 1px; height: 1px; pointer-events: none; }
 /* What the keyboard reaches stops clear of the top bar and of a stuck header. */
 html { scroll-padding-top: calc(var(--top) + 40px); }
 .op-table { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1079,7 +1087,7 @@ html { scroll-padding-top: calc(var(--top) + 40px); }
 
 /* A table wider than its panel fades at the edge there is more of: the covers scroll with the
    content and hide the shadows once that edge is reached. */
-.table-wrap {
+.table-scroll {
   background:
     linear-gradient(to right, var(--bg-panel) 40%, transparent) left / 28px 100% no-repeat local,
     linear-gradient(to left, var(--bg-panel) 40%, transparent) right / 28px 100% no-repeat local,
