@@ -513,6 +513,7 @@ class SingleJarIT {
             Process app = start(log,
                     javaBinary.toString(),
                     "-javaagent:" + senseJar,
+                    "-Dspidersense.db=" + throwawayDatabase(),
                     "-Dspidersense.port=" + port,
                     "-Dotel.service.name=sample",
                     "-cp", testClasses,
