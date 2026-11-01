@@ -115,29 +115,52 @@ export function fitTable(node, columns, wideMin = 200) {
  * The header of a table that scrolls sideways (ui.adoc#narrow-screens). `sticky` cannot reach the
  * page's scroll from inside a scroller, so a copy outside it shows, over the rows, once the head
  * reaches the top bar. Its columns are the head's: the same widths in a fixed layout at the same
- * width and minimum, whatever the rows. It is for the eye and the pointer, and a screen reader
- * and the keyboard meet the head itself. Returns what tells it whether the table fits.
+ * width and minimum, whatever the rows. It is a scroller of its own, so a wheel or a swipe that
+ * starts on it scrolls, and it and the table keep in step. It is for the eye and the pointer, and
+ * a screen reader and the keyboard meet the head itself: the tabindex is for a browser that makes
+ * a scroller with nothing to focus in it a tab stop. Returns what tells it whether the table fits.
  */
 function stickyHeadCopy(node, minWidth) {
   const scroller = node.querySelector('.table-scroll');
   const head = node.headTable();
   head.style.minWidth = minWidth + 'px';
-  const copy = h('div.head-copy', { 'aria-hidden': 'true' }, head);
+  const copy = h('div.head-copy', { 'aria-hidden': 'true', tabindex: -1 }, head);
   const track = h('div.head-track', copy);
   const edge = h('div.head-edge');
   node.append(edge, track);
   let fits = false;
+  const followTable = scrollTogether(scroller, copy);
   const paint = () => {
     track.hidden = fits || edge.getBoundingClientRect().top >= topBarHeight();
-    copy.scrollLeft = scroller.scrollLeft;
+    followTable();
   };
-  scroller.addEventListener('scroll', () => { copy.scrollLeft = scroller.scrollLeft; }, { passive: true });
-  // It clips rather than scrolls, so a sideways wheel over it has to reach the table.
-  copy.addEventListener('wheel', (e) => { scroller.scrollLeft += e.deltaX; }, { passive: true });
   if (typeof IntersectionObserver === 'function') {
     new IntersectionObserver(paint, { rootMargin: -topBarHeight() + 'px 0px 0px 0px' }).observe(edge);
   }
   return (nowFits) => { fits = nowFits; paint(); };
+}
+
+/**
+ * Keeps two scrollers at one sideways offset, whichever of them moves, and returns what brings
+ * `b` to `a`. A scroll that arrives at the offset an element was given is the other's, and stops
+ * there: written back, it would pull a momentum scroll to where it was a frame ago, and a rounded
+ * offset would creep. The offset kept is the one read back, which is the browser's rounding.
+ */
+function scrollTogether(a, b) {
+  const given = new Map();
+  const bring = (to, from) => {
+    const was = to.scrollLeft;
+    to.scrollLeft = from.scrollLeft;
+    // An offset that did not change fires no scroll to wait for.
+    if (to.scrollLeft !== was) given.set(to, to.scrollLeft);
+  };
+  const follow = (self, other) => self.addEventListener('scroll', () => {
+    if (given.get(self) === self.scrollLeft) given.delete(self);
+    else bring(other, self);
+  }, { passive: true });
+  follow(a, b);
+  follow(b, a);
+  return () => bring(b, a);
 }
 
 /**

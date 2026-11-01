@@ -232,22 +232,106 @@ test('rows without a sort leave the header as it is, as a Live refresh does', ()
   assert.equal(node.querySelectorAll('th')[1].textContent, 'avg▲');
 });
 
-test('the copy follows the table\'s sideways scroll, and a sideways wheel over it reaches the table (ui.adoc#narrow-screens)', () => {
+/** A scroller as a browser's is: a write rounds to whole pixels and clamps at `max`. */
+function roundedScroll(el, max = Infinity) {
+  let offset = 0;
+  Object.defineProperty(el, 'scrollLeft', {
+    configurable: true,
+    get: () => offset,
+    set: (v) => { offset = Math.min(max, Math.round(v * 2) / 2); },
+  });
+}
+
+test('the copy and the table keep in step, whichever one moves (ui.adoc#narrow-screens)', () => {
   observedTable(({ resizeTo, copy, scroller }) => {
-    scroller.scrollLeft = 0;
+    roundedScroll(scroller);
     resizeTo(323);
+    roundedScroll(copy());
     scroller.scrollLeft = 120;
     scroller.dispatch('scroll');
-    assert.equal(copy().scrollLeft, 120);
-    copy().dispatch('wheel', { deltaX: 30 });
-    assert.equal(scroller.scrollLeft, 150);
+    assert.equal(copy().scrollLeft, 120, 'a swipe on the rows moves the copy');
+    copy().dispatch('scroll');
+    copy().scrollLeft = 200;
+    copy().dispatch('scroll');
+    assert.equal(scroller.scrollLeft, 200, 'a swipe or a wheel on the copy moves the table');
+    scroller.dispatch('scroll');
+    assert.equal(copy().scrollLeft, 200);
   });
 });
 
-test('the copy stays out of the page: it clips, it lets the pointer through, and it stops at the last row (ui.adoc#narrow-screens)', () => {
+test('a value that came from the other side is not written back, so a momentum scroll keeps going (ui.adoc#narrow-screens)', () => {
+  observedTable(({ resizeTo, copy, scroller }) => {
+    roundedScroll(scroller);
+    resizeTo(323);
+    roundedScroll(copy());
+    scroller.scrollLeft = 120;
+    scroller.dispatch('scroll');
+    assert.equal(copy().scrollLeft, 120);
+    scroller.scrollLeft = 150;                     // the fling has gone on by the time the copy's event comes
+    copy().dispatch('scroll');
+    assert.equal(scroller.scrollLeft, 150, 'the copy\'s own scroll, at the offset it was given, does not pull the table back');
+    scroller.dispatch('scroll');
+    assert.equal(copy().scrollLeft, 150);
+    copy().dispatch('scroll');
+    assert.equal(scroller.scrollLeft, 150);
+    copy().scrollLeft = 150.5;                     // and a move of the copy after that one is its own
+    copy().dispatch('scroll');
+    assert.equal(scroller.scrollLeft, 150.5);
+  });
+});
+
+test('an offset a side rounds or clamps does not creep back (ui.adoc#narrow-screens)', () => {
+  observedTable(({ resizeTo, copy, scroller }) => {
+    roundedScroll(scroller);
+    resizeTo(323);
+    roundedScroll(copy(), 300);
+    scroller.scrollLeft = 120.25;
+    assert.equal(scroller.scrollLeft, 120.5);
+    Object.defineProperty(scroller, 'scrollLeft', { configurable: true, value: 120.75, writable: true });  // a position only the browser reaches
+    scroller.dispatch('scroll');
+    assert.equal(copy().scrollLeft, 121, 'rounded on the way');
+    copy().dispatch('scroll');
+    assert.equal(scroller.scrollLeft, 120.75, 'and that rounding stays there');
+    scroller.scrollLeft = 340;
+    scroller.dispatch('scroll');
+    assert.equal(copy().scrollLeft, 300, 'clamped');
+    copy().dispatch('scroll');
+    assert.equal(scroller.scrollLeft, 340, 'and the clamp stays there too');
+  });
+});
+
+test('a write that changes nothing fires no scroll, so the next one is not taken for its echo (ui.adoc#narrow-screens)', () => {
+  observedTable(({ resizeTo, copy, scroller }) => {
+    roundedScroll(scroller);
+    resizeTo(323);
+    roundedScroll(copy());
+    scroller.scrollLeft = 80;
+    scroller.dispatch('scroll');
+    copy().dispatch('scroll');
+    scroller.dispatch('scroll');                   // the table says 80 again, and the copy is there already
+    copy().scrollLeft = 90;
+    copy().dispatch('scroll');
+    copy().scrollLeft = 80;
+    copy().dispatch('scroll');
+    assert.equal(scroller.scrollLeft, 80, 'the copy\'s move to 80 is its own');
+  });
+});
+
+test('the copy leaves no wheel of its own to forward, and no tab stop (ui.adoc#narrow-screens)', () => {
+  observedTable(({ resizeTo, copy, scroller }) => {
+    scroller.scrollLeft = 0;
+    resizeTo(323);
+    copy().dispatch('wheel', { deltaX: 30 });
+    assert.equal(scroller.scrollLeft, 0, 'the copy scrolls by itself, and the table follows that');
+    assert.equal(copy().getAttribute('tabindex'), '-1', 'a browser may make a scroller with nothing to focus in it a tab stop');
+  });
+});
+
+test('the copy stays out of the page: it scrolls sideways with no scrollbar, it lets the pointer through, and it stops at the last row (ui.adoc#narrow-screens)', () => {
   const css = readFileSync(new URL('../../main/resources/public/assets/app.css', import.meta.url), 'utf8');
   const rule = (selector) => (css.match(new RegExp('^\\s*' + selector.replace(/[.>]/g, '\\$&') + ' \\{([^}]*)\\}', 'm')) || [])[1];
-  assert.match(rule('.head-copy'), /position: sticky; top: var\(--top\); overflow: hidden/, 'no scrollbar of its own');
+  assert.match(rule('.head-copy'), /position: sticky; top: var\(--top\); overflow: auto hidden; scrollbar-width: none/, 'a scroller, with no scrollbar of its own');
+  assert.match(css, /\.head-copy::-webkit-scrollbar \{ display: none; \}/, 'and none in a browser without scrollbar-width');
   assert.match(rule('.head-track'), /position: absolute; inset: 0;.*pointer-events: none/, 'as tall as the wrap, and only the copy takes a click');
   assert.match(rule('.table-wrap'), /position: relative/);
   assert.equal(rule('.f-table .head-track').trim(), 'display: none;', 'a table shown as cards has no columns to name');
