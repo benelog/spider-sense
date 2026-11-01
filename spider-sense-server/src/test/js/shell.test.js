@@ -1,5 +1,5 @@
 // app.js: the shell around the pages, booted against the mock on index.html's own body
-// (ui.adoc#urls, ui.adoc#keyboard, ui.adoc#recording), and the size of what it serves (ui.adoc#size).
+// (ui.adoc#urls, ui.adoc#keyboard, ui.adoc#recording), and the size of what a page loads (ui.adoc#size).
 import './browser-env.js';
 import { document, Element } from './fake-dom.js';
 import { test, before } from 'node:test';
@@ -663,11 +663,25 @@ test('the Mark button carries its word, which the stylesheet shows from 1100 px 
   assert.match(css, /\.btn-mark span \{ display: none; \}\n@media \(min-width: 1100px\) \{[^}]*\}\n  \.btn-mark span \{ display: inline; \}/);
 });
 
-test('everything the UI serves but uPlot, the mock under dev/ included, is under 600 KB uncompressed (ui.adoc#size)', () => {
-  const PUBLIC = new URL('../../main/resources/public/', import.meta.url);
-  const bytes = readdirSync(PUBLIC, { recursive: true })
-    .filter((file) => !file.startsWith('assets/vendor/') && statSync(new URL(file, PUBLIC)).isFile())
-    .reduce((sum, file) => sum + statSync(new URL(file, PUBLIC)).size, 0);
+const PUBLIC = new URL('../../main/resources/public/', import.meta.url);
+/** What a page can load: every file served but uPlot and, as ui.adoc#size says, dev/. */
+const loadedFiles = () => readdirSync(PUBLIC, { recursive: true })
+  .filter((file) => !file.startsWith('assets/vendor/') && !file.startsWith('assets/js/dev/')
+    && statSync(new URL(file, PUBLIC)).isFile());
+
+test('what a browser loads, uPlot and dev/ apart, is under 600 KB uncompressed (ui.adoc#size)', () => {
+  const bytes = loadedFiles().reduce((sum, file) => sum + statSync(new URL(file, PUBLIC)).size, 0);
   assert.ok(bytes > 100000, 'the walk found the UI: ' + bytes + ' bytes');
   assert.ok(bytes < 600000, 'the UI is ' + bytes + ' bytes');
+});
+
+test('only the mock and the recording bring dev/ in, which is what leaves it out of the size (ui.adoc#size)', () => {
+  const sources = loadedFiles().filter((file) => /\.(js|html)$/.test(file))
+    .map((file) => [file, readFileSync(new URL(file, PUBLIC), 'utf8')]);
+  for (const [file, source] of sources) {
+    assert.doesNotMatch(source, /^import\b.*dev\//m, file + ' imports dev/ for every page');
+    assert.doesNotMatch(source, /<script[^>]*dev\//, file + ' loads dev/ for every page');
+  }
+  const dynamic = sources.flatMap(([, source]) => source.match(/import\('[^']*dev\/[^']*'\)/g) || []);
+  assert.deepEqual(dynamic.sort(), ["import('./dev/mock.js')", "import('./dev/replay.js')"]);
 });

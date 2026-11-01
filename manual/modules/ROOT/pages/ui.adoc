@@ -451,8 +451,8 @@ The one exception is the recording, whose database is what it shows (<<recording
 [#size]
 === Size
 
-The whole UI is under 600 KB uncompressed, excluding uPlot.
-The mock under `dev/` counts toward that, since it is served too.
+The UI a browser loads is under 600 KB uncompressed, excluding uPlot.
+`assets/js/dev/` does not count: it ships in the jar, but a page loads it only for <<mock,the mock>> and <<recording,the recording>>.
 
 [#mock]
 === The mock
