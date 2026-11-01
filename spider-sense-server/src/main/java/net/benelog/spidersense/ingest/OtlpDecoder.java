@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.IntSupplier;
+import java.util.regex.Pattern;
 
 import io.opentelemetry.proto.collector.logs.v1.ExportLogsServiceRequest;
 import io.opentelemetry.proto.collector.metrics.v1.ExportMetricsServiceRequest;
@@ -46,8 +47,8 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>Two steps, kept apart: the static {@code decode} methods are pure, a request and the time
  * in, every record, catalog row and service sighting out, and the {@code ingest} methods are
- * the ingest around them, which registers the sightings, drops our own traffic and what the
- * ingest cap refuses, raises the tingles and hands the batch to the writer.
+ * the ingest around them, which registers the sightings, drops our own traffic, H2's bookkeeping
+ * and what the ingest cap refuses, raises the tingles and hands the batch to the writer.
  */
 public final class OtlpDecoder {
 
@@ -78,7 +79,7 @@ public final class OtlpDecoder {
         Batch batch = sightings(decoded);
         int port = ownPort.getAsInt();
         for (SpanRecord record : decoded.spans()) {
-            if (isOurOwnTraffic(record, port, store.services().embeddedService())) {
+            if (isOurOwnTraffic(record, port, store.services().embeddedService()) || isH2Bookkeeping(record)) {
                 continue;
             }
             // The ingest cap decides before the writer sees anything (storage.adoc#ingest-cap).
@@ -169,6 +170,30 @@ public final class OtlpDecoder {
             return false;
         }
         return embedded.equals(span.service());
+    }
+
+    /** The name H2 gives the internal database of a TCP server: this prefix and the server's port. */
+    private static final Pattern H2_MANAGEMENT_DB = Pattern.compile("management_db_\\d+");
+
+    /**
+     * Whether a span is H2 keeping its own books rather than an application's statement: a process
+     * that opens H2 with {@code AUTO_SERVER=TRUE} starts a TCP server, and H2 runs that server's
+     * statements on a database nobody opened, under a name that changes at every start. Left in,
+     * each process adds a database to the map and slow {@code CREATE ALIAS} statements to its
+     * queries (api.adoc#status-and-ingest).
+     *
+     * <p>The name has to match whole: {@code my_management_db_7} is somebody's database. A span
+     * that names another system is kept too, since a PostgreSQL database may carry any name and
+     * its statements are real work; {@code h2} is the {@code db.system} value of H2 and
+     * {@code h2database} the {@code db.system.name} one.
+     */
+    static boolean isH2Bookkeeping(SpanRecord span) {
+        String database = span.dbNamespace();
+        if (database == null || !H2_MANAGEMENT_DB.matcher(database).matches()) {
+            return false;
+        }
+        String system = span.dbSystem();
+        return system == null || "h2".equals(system) || "h2database".equals(system);
     }
 
     /**

@@ -366,6 +366,40 @@ class QueriesTest {
                 .containsExactly("h2", "postgresql:payments");
     }
 
+    /**
+     * H2's internal database of an {@code AUTO_SERVER} process, under both generations of the
+     * attribute, is dropped at ingest, so a run with it reads like a run without it. A slow statement
+     * of a database merely named alike stays on every one of these answers.
+     */
+    @Test
+    void h2BookkeepingReachesNoMapDependencyQueryTingleOrCount() {
+        Span.Builder request = Otlp.span(traceId(1), spanId(1), "GET /orders", Span.SpanKind.SPAN_KIND_SERVER,
+                NOW, 500, Otlp.attr("http.request.method", "GET"), Otlp.attr("http.route", "/orders"));
+        Span.Builder alias = Otlp.child(request, spanId(2), "CREATE ALIAS", Span.SpanKind.SPAN_KIND_CLIENT,
+                NOW + 1, 160, Otlp.attr("db.system", "h2"), Otlp.attr("db.name", "management_db_34623"),
+                Otlp.attr("db.statement", "CREATE ALIAS IF NOT EXISTS STOP_SERVER FOR ?"));
+        Span.Builder newer = Otlp.span(traceId(2), spanId(3), "CREATE TABLE", Span.SpanKind.SPAN_KIND_CLIENT,
+                NOW + 2, 132, Otlp.attr("db.system.name", "h2database"), Otlp.attr("db.namespace", "management_db_39563"),
+                Otlp.attr("db.query.text", "CREATE TABLE IF NOT EXISTS SESSIONS(ID INT PRIMARY KEY)"));
+        Span.Builder own = Otlp.child(request, spanId(4), "SELECT notes", Span.SpanKind.SPAN_KIND_CLIENT,
+                NOW + 3, 150, Otlp.attr("db.system", "h2"), Otlp.attr("db.name", "my_management_db_7"),
+                Otlp.attr("db.statement", "select * from notes"));
+
+        decoder.ingest(Otlp.traces(Otlp.service("orders"), request, alias, newer, own));
+        flush();
+
+        assertThat(queries.map(window).nodes()).extracting(Stats.Node::id)
+                .containsExactlyInAnyOrder("user", "svc:orders", "db:h2:my_management_db_7");
+        assertThat(queries.dependencies("orders", window)).extracting(Stats.Dependency::target)
+                .containsExactly("h2:my_management_db_7");
+        assertThat(queries.queries(window, null, "total", 100, null)).extracting(Stats.QueryStats::statement)
+                .containsExactly("select * from notes");
+        assertThat(queries.tingles(window, null, 100)).extracting(tingle -> tingle.title())
+                .noneMatch(title -> title.contains("CREATE"));
+        assertThat(store.sql().count("SELECT COUNT(*) FROM span", List.of())).isEqualTo(2);
+        assertThat(store.sql().count("SELECT COUNT(*) FROM trace", List.of())).isEqualTo(1);
+    }
+
     /** A call a service makes to its own endpoint is no call to an outside host. */
     @Test
     void aCallToTheServicesOwnPortIsNoExternalHost() {

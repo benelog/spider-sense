@@ -54,8 +54,8 @@ The request `Content-Type` is `application/x-protobuf` or `application/json`, an
 The answer is `200` with an empty `Export{Trace,Metrics,Logs}ServiceResponse` in the request's content type.
 An undecodable body is `400`, another content type is `415`, and a body of more than 64 MB, counted after gunzip, is `413`.
 The receiver reads the body into the heap of the process it runs in, which in agent mode is the monitored application's.
-Everything decodable is stored, except the spans the ingest cap drops (xref:storage.adoc#ingest-cap[The ingest cap]).
-A trace export that loses spans to it is answered with a partial success, as OTLP asks of a request accepted in part: `partial_success.rejected_spans` counts the dropped spans, and `error_message` names `spidersense.ingest.max-spans-per-second`.
+Everything decodable is stored, except the spans the ingest cap drops (xref:storage.adoc#ingest-cap[The ingest cap]) and the two kinds of span <<status-and-ingest,Status and ingest>> names, which are no application's work.
+A trace export that loses spans to the cap is answered with a partial success, as OTLP asks of a request accepted in part: `partial_success.rejected_spans` counts the dropped spans, and `error_message` names `spidersense.ingest.max-spans-per-second`.
 An exporter does not send rejected spans again.
 A span received again, as an exporter sends an export whose answer it did not get, is stored once (xref:storage.adoc#writer[How it is written]).
 So is a tingle raised from it, which the live event stream publishes once as well.
@@ -883,6 +883,11 @@ The in-memory database is the fallback, and the one the tests use.
 That rule drops only the `SERVER` spans on the server's own port of the service it is embedded in, `embeddedService`.
 A standalone server is embedded in nothing, so it drops none, and an application on another host or in a container that serves on the same port keeps its requests.
 A `CLIENT` span calling that port is an application genuinely talking to Spider Sense, and it stays in its trace.
+The spans of H2's own bookkeeping are dropped at ingest as well, and they are not in `counts.spans` either.
+An application that opens H2 with `AUTO_SERVER=TRUE` starts a TCP server, and H2 runs that server's statements on an internal database named `management_db_` and the port, which nobody opened and which is renamed at every start.
+A span whose `db.namespace`, or older `db.name`, is exactly that, `management_db_` and digits, is dropped before the ingest cap counts it, whatever sent it, so it raises no tingle and reaches no map, dependency, query or count.
+A database merely named alike, `my_management_db_7` or `management_db`, is kept, and so is a span whose `db.system.name` or `db.system` names a system other than H2.
+A span stored before this rule stays as it is, and leaves with the retention.
 A request body that is neither `application/x-protobuf` (also accepted as `application/protobuf`) nor `application/json` is `415`.
 An undecodable body of an accepted type is `400`.
 A span without a valid trace id and span id is skipped, and the rest of the request is stored.

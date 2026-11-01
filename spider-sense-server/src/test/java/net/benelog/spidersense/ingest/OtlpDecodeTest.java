@@ -128,6 +128,32 @@ class OtlpDecodeTest {
                 "orders")).as("no port at all").isFalse();
     }
 
+    @Test
+    void h2BookkeepingIsADatabaseNamedExactlyAfterItsManagementPort() {
+        assertThat(OtlpDecoder.isH2Bookkeeping(database(Otlp.attr("db.system", "h2"),
+                Otlp.attr("db.name", "management_db_34623")))).as("the older attributes").isTrue();
+        assertThat(OtlpDecoder.isH2Bookkeeping(database(Otlp.attr("db.system.name", "h2database"),
+                Otlp.attr("db.namespace", "management_db_7")))).as("the newer attributes").isTrue();
+        assertThat(OtlpDecoder.isH2Bookkeeping(database(Otlp.attr("db.namespace", "management_db_7"))))
+                .as("no system named").isTrue();
+
+        for (String name : new String[]{"my_management_db_7", "management_db", "management_db_",
+                "management_db_7x", "management_db_7_copy", "MANAGEMENT_DB_7", "orders"}) {
+            assertThat(OtlpDecoder.isH2Bookkeeping(database(Otlp.attr("db.system", "h2"), Otlp.attr("db.name", name))))
+                    .as(name).isFalse();
+        }
+        assertThat(OtlpDecoder.isH2Bookkeeping(database(Otlp.attr("db.system", "postgresql"),
+                Otlp.attr("db.name", "management_db_7")))).as("another system's database").isFalse();
+        assertThat(OtlpDecoder.isH2Bookkeeping(database(Otlp.attr("db.system", "h2"))))
+                .as("no database named").isFalse();
+    }
+
+    private static SpanRecord database(io.opentelemetry.proto.common.v1.KeyValue... attributes) {
+        Span.Builder span = Otlp.span(TRACE, "00f067aa0ba902b7", "CREATE ALIAS", Span.SpanKind.SPAN_KIND_CLIENT,
+                NOW, 1, attributes);
+        return OtlpDecoder.decode(Otlp.traces(Otlp.service("orders"), span), NOW).spans().get(0);
+    }
+
     private static SpanRecord record(Span.SpanKind kind, Integer port, String service) {
         Span.Builder span = port == null
                 ? Otlp.span(TRACE, "00f067aa0ba902b7", "GET /x", kind, NOW, 1)
