@@ -143,6 +143,65 @@ test('a database is drawn level with the service that calls it, in the order of 
   instance.destroy();
 });
 
+/** The answer of a real /api/map: three edges through gaps, two of them through the same one. */
+function realMap() {
+  const service = (name) => ({ ...MAP.nodes[1], id: 'svc:' + name, name });
+  const database = (name) => ({ id: 'db:h2:' + name, kind: 'db', name: 'h2:~/db/spider-sense/' + name, calls: 5, errors: 0, avgMs: 2, p95Ms: 4 });
+  const call = (from, to, calls, errors = 0) => ({ from, to, calls, errors, avgMs: 2, p95Ms: 4 });
+  return {
+    window: MAP.window,
+    nodes: [
+      MAP.nodes[0],
+      ...['batch-worker', 'load-gen', 'servlet-warehouse', 'silk-bookstore', 'spring-orders'].map(service),
+      ...['bookstore', 'orders', 'warehouse', 'worker'].map(database),
+      { id: 'http:localhost:8083', kind: 'http', name: 'localhost:8083', calls: 1, errors: 1, avgMs: 2, p95Ms: 4 },
+    ],
+    edges: [
+      call('svc:batch-worker', 'db:h2:worker', 38796),
+      call('svc:silk-bookstore', 'db:h2:bookstore', 5712),
+      call('svc:servlet-warehouse', 'db:h2:warehouse', 4995),
+      call('svc:spring-orders', 'db:h2:orders', 2632),
+      call('svc:load-gen', 'svc:spring-orders', 625, 4),
+      call('svc:load-gen', 'svc:silk-bookstore', 595, 18),
+      call('svc:load-gen', 'svc:servlet-warehouse', 472, 24),
+      call('svc:spring-orders', 'svc:silk-bookstore', 348),
+      call('user', 'svc:servlet-warehouse', 2),
+      call('user', 'svc:silk-bookstore', 1),
+      call('user', 'svc:spring-orders', 1),
+      call('svc:load-gen', 'http:localhost:8083', 1, 1),
+    ],
+  };
+}
+
+test('the real map draws the two edges of a gap on two lanes, and the bar is gone', async () => {
+  const { root, instance } = await open(realMap());
+  const heightAt = (from, to, x) => {
+    const edge = root.querySelectorAll('g.map-edge').find((g) => g.getAttribute('data-from') === from && g.getAttribute('data-to') === to);
+    return pointsOfPath(edge.querySelector('path').getAttribute('d')).find((p) => Math.abs(p.x - x) < 1).y;
+  };
+  const middleOfColumn = boxOf(nodeOf(root, 'svc:servlet-warehouse')).x + 100;
+  const worker = heightAt('svc:batch-worker', 'db:h2:worker', middleOfColumn);
+  const silk = heightAt('svc:load-gen', 'svc:silk-bookstore', middleOfColumn);
+  assert.ok(Math.abs(worker - silk) >= 8, 'the lanes are ' + Math.abs(worker - silk) + ' px apart');
+  instance.destroy();
+});
+
+test('no two labels drawn on the real map overlap, whatever the numbers they carry', async () => {
+  const map = realMap();
+  const { root, instance } = await open(map);
+  const texts = root.querySelectorAll('text.map-edge-label');
+  assert.equal(texts.length, map.edges.length);
+  const boxes = map.edges.map((e, i) => {
+    const x = Number(texts[i].getAttribute('x')), y = Number(texts[i].getAttribute('y')) - 3.5, half = page.labelWidth(e) / 2;
+    return { left: x - half, right: x + half, top: y - 7, bottom: y + 7 };
+  });
+  boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b, k) => {
+    const hit = a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    assert.equal(hit, false, texts[i].textContent + ' and ' + texts[i + 1 + k].textContent);
+  }));
+  instance.destroy();
+});
+
 /** Lays the panel out at a size and fires the window's resize. */
 function panelSize(root, width, height) {
   const box = root.querySelector('.map-scroll');
@@ -215,6 +274,9 @@ test('Live keeps the layout and the size, and renumbers what it drew', async () 
   const svg = svgOf(root);
   const before = root.querySelectorAll('g.map-node').map((g) => g.getAttribute('transform'));
   const size = sizeOf(svg);
+  const drawnEdges = () => root.querySelectorAll('g.map-edge').map((g) => g.querySelector('path').getAttribute('d'));
+  const labelPlaces = () => root.querySelectorAll('text.map-edge-label').map((t) => t.getAttribute('x') + ',' + t.getAttribute('y'));
+  const [paths, places] = [drawnEdges(), labelPlaces()];
   answer = {
     ...map,
     nodes: [...map.nodes].reverse(),
@@ -225,6 +287,8 @@ test('Live keeps the layout and the size, and renumbers what it drew', async () 
   assert.equal(svgOf(root), svg, 'the same drawing, not a new one');
   assert.deepEqual(root.querySelectorAll('g.map-node').map((g) => g.getAttribute('transform')), before);
   assert.deepEqual(sizeOf(svg), size);
+  assert.deepEqual(drawnEdges(), paths, 'every lane stays where it was');
+  assert.deepEqual(labelPlaces(), places, 'and so does every label');
   assert.match(edgeTitleOf(root, 'user', 'svc:load-gen'), /^10 calls/);
   instance.destroy();
 });

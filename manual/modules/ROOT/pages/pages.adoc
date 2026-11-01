@@ -233,7 +233,7 @@ A cycle has no longest path, so the call that closes it is set aside for the lay
 Nodes within a column are ordered by the mean row of their callers in earlier columns, ties by name, and spaced evenly.
 A node with no caller in an earlier column comes after the ones that have one, by name.
 So a service's database sits level with it and most edges stay short, and the order depends on the nodes and the edges alone, not on the order the API lists them.
-The layout is computed once per set of nodes and edges and kept while Live refreshes the numbers, so nodes do not jump.
+The layout, the lanes of the edges and the places of their labels are computed once per set of nodes and edges and kept while Live refreshes the numbers, so nothing jumps.
 An edge that appears or leaves the window, which can move a service to another column, lays the map out again.
 
 [#map-nodes]
@@ -251,11 +251,21 @@ Its stroke width is `1 + log10(calls)`, capped at 5, in `--silk` at 60% opacity,
 No edge runs under a node it does not join.
 An edge that skips a column bows around the nodes in between: its control points are pushed up or down by 0.6 row pitches, away from the nearest node it would otherwise cross, and a further 0.6 each time that is not enough, four times at most.
 When no bow clears them, the edge runs through the gaps between the rows instead, as a chain of cubics.
-It crosses each column level, at the height nearest the line to its callee that stays 8 px from every node, and changes height only in the channels between the columns.
+It crosses each column level, in a lane of its own, and changes height only in the channels between the columns.
+The edges that share a gap spread evenly across its height, in the order they come from and go to, so `n` edges leave `n + 1` equal spaces.
+Each space is at least 8 px, which holds two edges apart and off the nodes alike.
+A gap of the usual 32 px therefore holds three edges.
+A gap with more raises the row pitch of the whole map from 96 px to `64 + 8 × (n + 1)` px, so the map grows taller rather than letting two edges coincide.
+In the open above or below a column, an edge keeps the height of the line to its callee and moves only as far as clears the edge beside it.
+A bow or a plain curve that runs level along another edge takes a lane as well.
+So no two edges run level closer than 8 px for further than 60 px, the width of a channel, where lanes change.
 A call that closes a cycle runs back to an earlier column, or to its own node, so it goes the other way: from the left edge of the caller to the right edge of the callee, a quarter of the node's height below the middle, bowed below the row by 0.6 row pitches, or above it from a quarter above the middle, and further each time that is not enough to clear both end nodes and every node in the columns it spans, four times at most.
 When no bow clears them, it runs through the gaps of the columns in between as a forward edge does, and a service calling itself in a full column takes the smallest bow, which stays in the gap beside its node.
-It never shares an end with the forward edge of the same pair, and it shares no stretch with it unless both run through one gap.
-Its label sits above the curve at 40% of its length, on a small `--bg-panel` halo so it never touches the arrowhead.
+It never shares an end or a stretch with the forward edge of the same pair.
+Its label sits on the curve, with a small `--bg-panel` halo that breaks the line, so it reads as that edge's and no other's.
+The label takes the place nearest 40% of the edge's length that keeps off the nodes and the other labels, and off the other edges where it can, since a label on a crossing reads as theirs.
+It moves along its own edge to find that place, and no further than 70% of the length, so it never touches the arrowhead.
+An edge shorter than twice its label would vanish behind it, so its label sits just above the curve instead.
 The label gives the calls, and the errors in `--err` when there are any.
 The average and the p95 are in the hover tooltip.
 Hovering a node highlights it, its neighbours and the edges among them, and hovering an edge highlights it and the two nodes it joins; everything else dims.

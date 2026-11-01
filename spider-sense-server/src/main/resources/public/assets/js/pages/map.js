@@ -47,36 +47,48 @@ function pointInRect(p, rect, margin = 2) {
     && p.y > rect.y - margin && p.y < rect.y + NODE_H + margin;
 }
 
-const BOW = 0.6 * ROW_PITCH;
+/** A bow's step, as a share of the row pitch. */
+const BOW_SHARE = 0.6;
 
-/** How far an edge routed through a gap stays from the boxes on either side of it. */
-const CLEAR = 8;
+/** The least distance between two lanes, or a lane and a node: the widest stroke and 3 px of panel. */
+const LANE = 8;
+
+/** The furthest two edges may run level closer than LANE: a channel, where lanes change. */
+const STRETCH = COL_PITCH - NODE_W;
+
+/** The steepest a stretch counts as level, and how often along x a curve's height is read. */
+const LEVEL_SLOPE = 0.25, SAMPLE = 16;
+
+const edgeKey = (e) => e.from + '\u0000' + e.to;
 
 /**
- * The curve of one edge. An edge that skips a column bows around the nodes in
- * between: its control points move 0.6 row pitches away from the nearest node it
- * would otherwise cross, and a further 0.6 each time that is not yet enough to
- * keep the whole curve out of the nodes. After four tries it runs through the gaps
- * between the rows instead (throughGaps). An edge to the same or an earlier column is
- * a back edge (backCurve). pages.adoc#map.
+ * What an edge does alone. One that skips a column bows around the nodes in between: its control
+ * points move 0.6 row pitches away from the nearest node it would cross, a further 0.6 each time
+ * that is not enough, four times at most. That gives a `curve`. Otherwise, or with `gapsOnly`, it
+ * gives `p0` and `p3`, for the lanes to carry. `between` holds the nodes of the columns it skips.
+ * An edge to the same or an earlier column is a back edge. pages.adoc#map.
  */
-export function edgeCurve(a, b, obstacles = []) {
-  if (b.column <= a.column) return backCurve(a, b, obstacles);
+function edgeShape(a, b, obstacles, pitch = ROW_PITCH, gapsOnly = false) {
+  return (b.column <= a.column ? backShape : forwardShape)(a, b, obstacles, BOW_SHARE * pitch, gapsOnly);
+}
+
+function forwardShape(a, b, obstacles, bow, gapsOnly) {
   const p0 = { x: a.x + NODE_W, y: a.y + NODE_H / 2 };
   const p3 = { x: b.x, y: b.y + NODE_H / 2 };
   const dx = Math.max(40, (p3.x - p0.x) / 2);
-  const lo = Math.min(a.column, b.column), hi = Math.max(a.column, b.column);
   // In a fixed order, so a tie for the nearest node does not turn on the order the API lists them.
-  const between = obstacles.filter((o) => o.column > lo && o.column < hi).sort((p, q) => p.x - q.x || p.y - q.y);
+  const between = obstacles.filter((o) => o.column > a.column && o.column < b.column).sort((p, q) => p.x - q.x || p.y - q.y);
   const bowed = (dir, steps) => ({
     p0,
     p3,
-    c1: { x: p0.x + dx, y: p0.y + dir * steps * BOW },
-    c2: { x: p3.x - dx, y: p3.y + dir * steps * BOW },
+    c1: { x: p0.x + dx, y: p0.y + dir * steps * bow },
+    c2: { x: p3.x - dx, y: p3.y + dir * steps * bow },
   });
   const plain = bowed(1, 0);
+  if (!between.length) return { curve: plain, between };
+  if (gapsOnly) return { p0, p3, between };
   const blockers = between.filter((o) => segmentHitsRect(p0.x, p0.y, p3.x, p3.y, o));
-  if (!blockers.length && !crosses(plain, between)) return plain;
+  if (!blockers.length && !crosses(plain, between)) return { curve: plain, between };
   const mid = (p0.y + p3.y) / 2;
   const nearest = (blockers.length ? blockers : between).reduce((best, o) =>
     (best === null || Math.abs(o.y + NODE_H / 2 - mid) < Math.abs(best.y + NODE_H / 2 - mid) ? o : best), null);
@@ -84,63 +96,22 @@ export function edgeCurve(a, b, obstacles = []) {
   for (let steps = 1; steps <= 4; steps++) {
     for (const dir of [away, -away]) {
       const curve = bowed(dir, steps);
-      if (!crosses(curve, between)) return curve;
+      if (!crosses(curve, between)) return { curve, between };
     }
   }
-  return throughGaps(p0, p3, between);
-}
-
-/** A cubic that leaves `from` and reaches `to` level, so it stays between their two heights. */
-function levelCubic(from, to) {
-  const dx = (to.x - from.x) / 2;
-  return { p0: from, c1: { x: from.x + dx, y: from.y }, c2: { x: to.x - dx, y: to.y }, p3: to };
-}
-
-/** The height nearest `y` that stays CLEAR of every one of a column's boxes. */
-function freeHeight(boxes, y) {
-  const blocked = (height) => boxes.some((o) => height > o.y - CLEAR && height < o.y + NODE_H + CLEAR);
-  return [y, ...boxes.flatMap((o) => [o.y - CLEAR, o.y + NODE_H + CLEAR])]
-    .filter((height) => !blocked(height))
-    .reduce((best, height) => (Math.abs(height - y) < Math.abs(best - y) ? height : best));
+  return { p0, p3, between };
 }
 
 /**
- * The chain of cubics of an edge no bow clears. A bow is one smooth curve, and the 32 px between
- * two rows is too little for one to thread a full column: it would have to clear the stack
- * instead, hundreds of pixels off the map. So the edge crosses each column level, at the free
- * height nearest the line to where it is going, and changes height only in the channels between
- * the columns, where there is nothing to hit. It therefore clears every node whatever the map.
+ * An edge closing a cycle, from a caller in a later column (or the same node) back to its callee:
+ * from the caller's left edge to the callee's right edge, a quarter of a node off the middle so
+ * it shares no end with the forward edge, bowed below the row, then above, as far as clears both
+ * ends and every node it spans. Failing that it runs through the gaps, as a forward edge does.
  */
-function throughGaps(p0, p3, between) {
-  const dir = Math.sign(p3.x - p0.x);
-  const columns = new Map();
-  for (const o of between) columns.set(o.column, [...(columns.get(o.column) || []), o]);
-  const cubics = [];
-  let at = p0;
-  for (const boxes of [...columns.values()].sort((a, b) => dir * (a[0].x - b[0].x))) {
-    const inX = dir > 0 ? boxes[0].x - CLEAR : boxes[0].x + NODE_W + CLEAR;
-    const outX = dir > 0 ? boxes[0].x + NODE_W + CLEAR : boxes[0].x - CLEAR;
-    const line = at.y + ((p3.y - at.y) * ((inX + outX) / 2 - at.x)) / (p3.x - at.x);
-    const y = freeHeight([...boxes].sort((a, b) => a.y - b.y), line);
-    const enter = { x: inX, y }, leave = { x: outX, y };
-    cubics.push(levelCubic(at, enter), levelCubic(enter, leave));
-    at = leave;
-  }
-  cubics.push(levelCubic(at, p3));
-  return { p0, p3, cubics };
-}
-
-/**
- * The curve of an edge that closes a cycle, from a caller in a later column (or the same
- * node) back to its callee. It leaves the caller's left edge and arrives at the callee's
- * right edge, a quarter of the node's height off the middle so it shares no end with the
- * forward edge, and always bows off the row: below first, then above, 0.6 row pitches more
- * each time, until it clears both end nodes and every node in the columns it spans. After
- * four tries it runs through the gaps of the columns in between, as a forward edge does.
- */
-function backCurve(a, b, obstacles) {
+function backShape(a, b, obstacles, bow, gapsOnly) {
   const isEnd = (o) => (o.x === a.x && o.y === a.y) || (o.x === b.x && o.y === b.y);
   const spanned = obstacles.filter((o) => o.column >= b.column && o.column <= a.column && !isEnd(o));
+  const between = spanned.filter((o) => o.column > b.column && o.column < a.column);
   const ends = [a, b];
   const bowed = (dir, steps) => {
     const p0 = { x: a.x, y: a.y + NODE_H / 2 + dir * NODE_H / 4 };
@@ -149,40 +120,212 @@ function backCurve(a, b, obstacles) {
     return {
       p0,
       p3,
-      c1: { x: p0.x - dx, y: p0.y + dir * steps * BOW },
-      c2: { x: p3.x + dx, y: p3.y + dir * steps * BOW },
+      c1: { x: p0.x - dx, y: p0.y + dir * steps * bow },
+      c2: { x: p3.x + dx, y: p3.y + dir * steps * bow },
     };
   };
-  for (let steps = 1; steps <= 4; steps++) {
-    for (const dir of [1, -1]) {
-      const curve = bowed(dir, steps);
-      // The curve starts on the end nodes' edges, so only its run between them is tested against them.
-      if (!crosses(curve, spanned) && !crosses(curve, ends, 60, 0.1)) return curve;
+  if (!gapsOnly || !between.length) {
+    for (let steps = 1; steps <= 4; steps++) {
+      for (const dir of [1, -1]) {
+        const curve = bowed(dir, steps);
+        // The curve starts on the end nodes' edges, so only its run between them is tested against them.
+        if (!crosses(curve, spanned) && !crosses(curve, ends, 60, 0.1)) return { curve, between };
+      }
     }
   }
-  // With nothing in between, as for a service calling itself in a full column, a bigger bow only
-  // lands on a neighbour: the smallest one stays in the gap beside the node.
+  // With nothing in between, as for a self-call in a full column, the smallest bow stays in the gap.
   const last = bowed(1, 1);
-  const between = spanned.filter((o) => o.column > b.column && o.column < a.column);
-  return between.length ? throughGaps(last.p0, last.p3, between) : last;
+  return between.length ? { p0: last.p0, p3: last.p3, between } : { curve: last, between };
 }
 
-/** The cubics of a curve: one, or the chain of one routed through the gaps. */
+/** A cubic that leaves `from` and reaches `to` level, so it stays between their two heights. */
+function levelCubic(from, to) {
+  const dx = (to.x - from.x) / 2;
+  return { p0: from, c1: { x: from.x + dx, y: from.y }, c2: { x: to.x - dx, y: to.y }, p3: to };
+}
+
+/** What a column leaves free: above its first box, between each two, and below its last. */
+function bandsOf(boxes) {
+  return [-1, ...boxes.keys()].map((i) => ({
+    top: i < 0 ? -Infinity : boxes[i].y + NODE_H,
+    bottom: i + 1 < boxes.length ? boxes[i + 1].y : Infinity,
+  }));
+}
+
+/** How far `y` lies from the part of a band a lane can use. */
+const outsideBand = (band, y) => Math.max(band.top + LANE - y, y - band.bottom + LANE, 0);
+
+const isGap = (band) => Number.isFinite(band.top + band.bottom);
+
+/**
+ * The columns an edge crosses, each with the band nearest the line to its end, and the height it
+ * would take there alone: a gap's middle, or the line itself in the open above or below a column.
+ */
+function stopsOf({ p0, p3, between }) {
+  const dir = Math.sign(p3.x - p0.x);
+  const columns = new Map();
+  for (const o of between) columns.set(o.column, [...(columns.get(o.column) || []), o]);
+  const stops = [];
+  let at = p0;
+  for (const [column, boxes] of [...columns].sort((a, b) => dir * (a[1][0].x - b[1][0].x))) {
+    const left = boxes[0].x - LANE, right = boxes[0].x + NODE_W + LANE;
+    const [inX, outX] = dir > 0 ? [left, right] : [right, left];
+    const line = at.y + ((p3.y - at.y) * ((inX + outX) / 2 - at.x)) / (p3.x - at.x);
+    const bands = bandsOf([...boxes].sort((a, b) => a.y - b.y));
+    const index = bands.reduce((best, band, i) => (outsideBand(band, line) < outsideBand(bands[best], line) ? i : best), 0);
+    const band = bands[index];
+    const y = isGap(band) ? (band.top + band.bottom) / 2 : Math.min(Math.max(line, band.top + LANE), band.bottom - LANE);
+    stops.push({ band: column + ':' + index, ...band, inX, outX, y });
+    at = { x: outX, y };
+  }
+  return stops;
+}
+
+/**
+ * Gives each edge of a band its own lane, in place, and returns the row pitch that takes. A gap's
+ * `n` edges spread evenly, in the order they come from and go to, which crosses fewer of them:
+ * `n + 1` equal spaces of at least LANE hold them apart and off the nodes alike. In the open above
+ * or below a column an edge keeps its height, moved only as far as clears the edge beside it.
+ */
+function spreadLanes(routes) {
+  const bands = new Map();
+  for (const { key, stops, p0, p3 } of routes) {
+    stops.forEach((stop, i) => {
+      const from = i ? stops[i - 1].y : p0.y;
+      const to = i + 1 < stops.length ? stops[i + 1].y : p3.y;
+      bands.set(stop.band, [...(bands.get(stop.band) || []), { stop, key, from, trend: from + to }]);
+    });
+  }
+  let pitch = 0;
+  for (const users of bands.values()) {
+    const { top, bottom } = users[0].stop;
+    if (isGap(users[0].stop)) {
+      users.sort((p, q) => p.trend - q.trend || p.from - q.from || p.key.localeCompare(q.key));
+      const space = (bottom - top) / (users.length + 1);
+      users.forEach(({ stop }, i) => { stop.y = top + space * (i + 1); });
+      pitch = Math.max(pitch, NODE_H + LANE * (users.length + 1));
+      continue;
+    }
+    users.sort((p, q) => p.stop.y - q.stop.y || p.key.localeCompare(q.key));
+    const down = Number.isFinite(top);
+    let limit = down ? top : bottom;
+    for (const { stop } of down ? users : [...users].reverse()) {
+      limit = stop.y = down ? Math.max(stop.y, limit + LANE) : Math.min(stop.y, limit - LANE);
+    }
+  }
+  return pitch;
+}
+
+/**
+ * The chain of cubics of an edge in lanes. One smooth curve cannot thread a low gap across a full
+ * column, so it crosses each column level and changes height only in the channels between them.
+ */
+function chainOf({ p0, p3, stops }) {
+  const cubics = [];
+  let at = p0;
+  for (const { inX, outX, y } of stops) {
+    const enter = { x: inX, y }, leave = { x: outX, y };
+    cubics.push(levelCubic(at, enter), levelCubic(enter, leave));
+    at = leave;
+  }
+  cubics.push(levelCubic(at, p3));
+  return { p0, p3, cubics };
+}
+
+/** The curve of one edge alone, with every gap to itself. */
+export function edgeCurve(a, b, obstacles = []) {
+  const shape = edgeShape(a, b, obstacles);
+  return shape.curve || chainOf({ ...shape, stops: stopsOf(shape) });
+}
+
+/** A curve's height every SAMPLE px of x, a map from x / SAMPLE. */
+function heightsOf(curve) {
+  const heights = new Map();
+  for (const cubic of cubicsOf(curve)) {
+    const steps = Math.ceil((2 * span(cubic)) / SAMPLE);
+    for (let i = 0; i <= steps; i++) {
+      const p = cubicAt(cubic.p0, cubic.c1, cubic.c2, cubic.p3, i / steps);
+      heights.set(Math.round(p.x / SAMPLE), p.y);
+    }
+  }
+  return heights;
+}
+
+/** Whether a curve is level at sample `x`, whose height is `y`. */
+function isLevel(heights, x, y) {
+  return Math.abs(y - (heights.get(x - 1) ?? Infinity)) <= SAMPLE * LEVEL_SLOPE;
+}
+
+/** Whether two curves run level, closer than LANE, for further than STRETCH. */
+function runTogether(a, b) {
+  let run = 0;
+  for (const [x, y] of a) {
+    const other = b.get(x);
+    run = other !== undefined && Math.abs(y - other) < LANE && isLevel(a, x, y) && isLevel(b, x, other) ? run + SAMPLE : 0;
+    if (run + 2 * SAMPLE > STRETCH) return true;   // A run can be a sample longer at either end.
+  }
+  return false;
+}
+
+/** The keys of the bows and plain curves that run along another edge, one of each pair. */
+function curvesToMove(shapes) {
+  const heights = new Map(shapes.map((shape) => [shape.key, heightsOf(shape.curve)]));
+  const moved = new Set();
+  for (const shape of shapes) {
+    if (shape.stops || !shape.between.length) continue;
+    const mine = heights.get(shape.key);
+    if (shapes.some((other) => other !== shape && !moved.has(other.key) && runTogether(mine, heights.get(other.key)))) moved.add(shape.key);
+  }
+  return moved;
+}
+
+/**
+ * The curves of all the edges and the layout they fit: one pass over the map, since a lane depends
+ * on who else is in the gap. Each edge first does what it would alone. A gap too low for the edges
+ * left over raises the row pitch of the whole map and starts again, and so does a bow or a plain
+ * curve running along another edge, which takes a lane. Edges go in key order, whatever the API lists.
+ */
+export function routeEdges(nodes, edges) {
+  const inLanes = new Set();
+  const ordered = [...edges].sort((p, q) => edgeKey(p).localeCompare(edgeKey(q)));
+  let pitch = ROW_PITCH;
+  for (;;) {
+    const placed = layout(nodes, edges, pitch);
+    const boxes = nodes.map((n) => ({ id: n.id, ...placed.positions.get(n.id) }));
+    const shapes = ordered.filter((e) => placed.positions.has(e.from) && placed.positions.has(e.to)).map((e) => ({
+      key: edgeKey(e),
+      ...edgeShape(placed.positions.get(e.from), placed.positions.get(e.to),
+        boxes.filter((o) => o.id !== e.from && o.id !== e.to), pitch, inLanes.has(edgeKey(e))),
+    }));
+    const routes = shapes.filter((shape) => !shape.curve);
+    for (const route of routes) route.stops = stopsOf(route);
+    const needed = spreadLanes(routes);
+    if (needed > pitch) {
+      pitch = needed;
+      continue;
+    }
+    for (const route of routes) route.curve = chainOf(route);
+    // Each pass raises the pitch or adds to the lanes, or it is the last: this cannot spin in a tab.
+    const before = inLanes.size;
+    for (const key of curvesToMove(shapes)) inLanes.add(key);
+    if (inLanes.size === before) return { placed, curves: new Map(shapes.map((shape) => [shape.key, shape.curve])) };
+  }
+}
+
+/** A curve's cubics: one, or the chain of one in lanes. */
 const cubicsOf = (curve) => curve.cubics || [curve];
 
-/** The straight distance a cubic covers, near enough to share a chain out by length. */
+/** The straight distance a cubic or a curve covers. */
 const span = (cubic) => Math.hypot(cubic.p3.x - cubic.p0.x, cubic.p3.y - cubic.p0.y);
 
-/** A point on a curve at `t`, which runs along the length of a chain and along the cubic of a single one. */
+/** The point of a curve at `t`, which runs along the length of a chain. */
 export function curveAt(curve, t) {
   const cubics = cubicsOf(curve);
   let left = t * cubics.reduce((sum, cubic) => sum + span(cubic), 0);
-  for (const cubic of cubics.slice(0, -1)) {
-    if (left <= span(cubic)) return cubicAt(cubic.p0, cubic.c1, cubic.c2, cubic.p3, left / span(cubic));
+  for (const cubic of cubics) {
+    if (left <= span(cubic) || cubic === cubics.at(-1)) return cubicAt(cubic.p0, cubic.c1, cubic.c2, cubic.p3, left / span(cubic));
     left -= span(cubic);
   }
-  const final = cubics[cubics.length - 1];
-  return cubicAt(final.p0, final.c1, final.c2, final.p3, cubics.length > 1 ? left / span(final) : t);
 }
 
 /** The box a curve occupies, so the drawing can grow the viewBox around it. */
@@ -198,12 +341,8 @@ export function curveBounds(curve, steps = 24) {
   return { minX, minY, maxX, maxY };
 }
 
-/** Samples every few pixels of a curve, so a corner of a node cannot slip between two of them. */
-function sampleCount(curve) {
-  const length = cubicsOf(curve).reduce((sum, { p0, c1, c2, p3 }) =>
-    sum + Math.hypot(c1.x - p0.x, c1.y - p0.y) + Math.hypot(c2.x - c1.x, c2.y - c1.y) + Math.hypot(p3.x - c2.x, p3.y - c2.y), 0);
-  return Math.max(60, Math.ceil(length / 3));
-}
+/** Samples every 2 px of a curve's span, so a corner of a node cannot slip between two of them. */
+const sampleCount = (curve) => Math.max(60, Math.ceil(span(curve) / 2));
 
 /**
  * Samples the curve and reports whether any sample lands inside one of the rects. `skip` is
@@ -224,12 +363,66 @@ export function curvePath(curve) {
 }
 
 /**
- * How far the drawing shrinks to fit its box: never above its natural size, and never below
- * MIN_SCALE, where the box scrolls instead. An unmeasured box leaves it at its natural size.
+ * How far the drawing shrinks to fit its box: to MIN_SCALE at most, where the box scrolls
+ * instead. An unmeasured box leaves it at its natural size.
  */
 export function fitScale(width, height, boxWidth, boxHeight) {
   const room = Math.min(boxWidth / width, boxHeight / height);
   return room > 0 ? Math.min(1, Math.max(MIN_SCALE, room)) : 1;
+}
+
+/** A label's height, which fits a lane of a full gap and stays off the nodes beside it. */
+const LABEL_H = 14;
+
+/** The places along an edge a label may take, as shares of its length, the best first. */
+const LABEL_PLACES = [0.4, 0.45, 0.35, 0.5, 0.3, 0.55, 0.25, 0.6, 0.2, 0.65, 0.15, 0.7, 0.1];
+
+/** A label's width with its halo: the UI font at 10.5 px, and a little over. */
+export function labelWidth(e) {
+  return (count(e.calls) + (e.errors ? ' ' + count(e.errors) + ' err' : '')).length * 6 + 6;
+}
+
+const overlapOf = (a, b) => Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x))
+  * Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
+
+/** How many stretches of the curves in `heights` pass through a box. */
+function curvesIn(box, heights) {
+  let hits = 0;
+  for (const curve of heights) {
+    for (let x = Math.floor(box.x / SAMPLE); x <= (box.x + box.width) / SAMPLE; x++) {
+      const a = curve.get(x), b = curve.get(x + 1) ?? a;
+      if (a !== undefined && Math.max(a, b) > box.y && Math.min(a, b) < box.y + LABEL_H) hits++;
+    }
+  }
+  return hits;
+}
+
+/**
+ * The middle of each label `{ key, curve, width }`: on its curve, at the place nearest 40% of its
+ * length clear of the nodes and the labels placed so far, or overlapping them least. It keeps off
+ * other edges where it can, as a label on a crossing reads as theirs. An edge too short to show
+ * beside its label has it just above. The shortest go first, having the fewest places.
+ */
+export function placeLabels(labels, nodes) {
+  const taken = nodes.map((o) => ({ x: o.x, y: o.y, width: NODE_W, height: NODE_H }));
+  const heights = new Map(labels.map(({ key, curve }) => [key, heightsOf(curve)]));
+  const points = new Map();
+  for (const { key, curve, width } of [...labels].sort((p, q) => span(p.curve) - span(q.curve) || p.key.localeCompare(q.key))) {
+    const others = [...heights].filter(([other]) => other !== key).map(([, curveHeights]) => curveHeights);
+    const lift = span(curve) < 2 * width ? LABEL_H / 2 + 3 : 0;
+    let best = null;
+    for (const t of LABEL_PLACES) {
+      const on = curveAt(curve, t);
+      const point = { x: on.x, y: on.y - lift };
+      const box = { x: point.x - width / 2, y: point.y - LABEL_H / 2, width, height: LABEL_H };
+      const cost = taken.reduce((sum, other) => sum + overlapOf(box, other), 0) * 1000 + curvesIn(box, others);
+      if (!best || cost < best.cost) best = { point, box, cost };
+      if (!cost) break;
+    }
+    taken.push(best.box);
+    points.set(key, best.point);
+  }
+  return points;
 }
 
 /** By name, then by id, which is unique, so an order never turns on the order the API lists them. */
@@ -242,9 +435,9 @@ function compareNodes(a, b) {
  * source, then every external target. Inside a column, nodes are ordered by the mean row of
  * their callers in earlier columns, then by name, and a node no earlier column calls comes after
  * the ones that have a caller. The columns are ordered from the left, so each one has its
- * callers' rows to read, and the order depends on the nodes and the edges alone.
+ * callers' rows to read. `pitch` is the distance between two rows, which routeEdges may raise.
  */
-export function layout(nodes, edges) {
+export function layout(nodes, edges, pitch = ROW_PITCH) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const kindOf = (id) => (byId.get(id) || {}).kind;
   const parents = new Map(), children = new Map();
@@ -316,14 +509,14 @@ export function layout(nodes, edges) {
     rows = Math.max(rows, list.length);
     list.forEach((n, i) => {
       rowOf.set(n.id, i);
-      positions.set(n.id, { x: PAD_X + c * COL_PITCH, y: PAD_Y + i * ROW_PITCH, column: c });
+      positions.set(n.id, { x: PAD_X + c * COL_PITCH, y: PAD_Y + i * pitch, column: c });
     });
   }
   const columnCount = Math.max(1, columns.size ? Math.max(...columns.keys()) + 1 : 1);
   return {
     positions,
     width: Math.max(columnCount * COL_PITCH, PAD_X * 2 + (columnCount - 1) * COL_PITCH + NODE_W),
-    height: PAD_Y * 2 + (rows - 1) * ROW_PITCH + NODE_H,
+    height: PAD_Y * 2 + (rows - 1) * pitch + NODE_H,
     columns: columnCount,
   };
 }
@@ -364,8 +557,8 @@ export function render(root, ctx) {
   }
 
   /**
-   * Sizes the SVG on the page, whose viewBox scales what it holds: fitted to the panel, or at the
-   * drawing's own size. The minimum width follows the same scale, so a narrow screen scrolls.
+   * Sizes the SVG, whose viewBox scales what it holds: fitted to the panel, or at its own size.
+   * The minimum width follows the same scale, so a narrow screen scrolls.
    */
   function sizeSvg() {
     if (!drawing) return;
@@ -437,18 +630,12 @@ export function render(root, ctx) {
     const edges = data.edges || [];
     nodeRefs.clear();
     edgeRefs.clear();
-    placed = layout(nodes, edges);
+    // The curves come first: their lanes set the row pitch, and the viewBox grows around a bow.
+    const routed = routeEdges(nodes, edges);
+    const curves = routed.curves;
+    placed = routed.placed;
     seedServices(nodes.filter((n) => n.kind === 'service').map((n) => n.name));
 
-    // The curves come first: a bowed edge may need room above or below the nodes,
-    // and the viewBox grows around it rather than clipping it.
-    const rects = obstacles();
-    const curves = new Map();
-    for (const e of edges) {
-      const a = placed.positions.get(e.from), b = placed.positions.get(e.to);
-      if (!a || !b) continue;
-      curves.set(edgeKey(e), edgeCurve(a, b, rects.filter((o) => o.id !== e.from && o.id !== e.to)));
-    }
     let minX = 0, minY = 0, maxX = placed.width, maxY = placed.height;
     for (const curve of curves.values()) {
       const box = curveBounds(curve);
@@ -465,7 +652,7 @@ export function render(root, ctx) {
       role: 'group',
       'aria-label': 'Service map',
     });
-    // Sized before it goes in, so the box is measured without the scroll bars a new SVG would give it.
+    // Sized before it goes in, so the box is measured without a new SVG's scroll bars.
     drawing = { svg, width, height, columns: placed.columns };
     sizeSvg();
     const defs = svgElement('defs', {},
@@ -482,8 +669,11 @@ export function render(root, ctx) {
     svg.appendChild(nodeLayer);
     svg.appendChild(labelLayer);
 
+    const labelled = edges.filter((e) => curves.has(edgeKey(e)))
+      .map((e) => ({ key: edgeKey(e), curve: curves.get(edgeKey(e)), width: labelWidth(e) }));
+    const labels = placeLabels(labelled, nodeBoxes());
     for (const e of edges) {
-      const drawn = drawEdge(e, curves.get(edgeKey(e)));
+      const drawn = drawEdge(e, curves.get(edgeKey(e)), labels.get(edgeKey(e)));
       if (!drawn) continue;
       edgeLayer.appendChild(drawn.edge);
       labelLayer.appendChild(drawn.label);
@@ -497,16 +687,12 @@ export function render(root, ctx) {
     applyDim();
   }
 
-  const edgeKey = (e) => e.from + '\u0000' + e.to;
-
-  /** Every node rectangle, with its column, for the bowing test. */
-  function obstacles() {
-    return (data.nodes || [])
-      .map((n) => ({ id: n.id, ...(placed.positions.get(n.id) || {}) }))
-      .filter((o) => o.x !== undefined);
+  /** Where each node stands, which the labels keep off. */
+  function nodeBoxes() {
+    return (data.nodes || []).map((n) => placed.positions.get(n.id)).filter(Boolean);
   }
 
-  function drawEdge(e, curve) {
+  function drawEdge(e, curve, at) {
     if (!curve) return null;
     const width = Math.min(5, 1 + Math.log10(Math.max(1, e.calls || 1)));
     const g = svgElement('g', { class: 'map-edge' + (e.errors ? ' is-bad' : ''), 'data-from': e.from, 'data-to': e.to });
@@ -517,11 +703,9 @@ export function render(root, ctx) {
       'stroke-width': width.toFixed(2), 'marker-end': 'url(#map-arrow)',
     }, svgElement('title', {}, edgeTitle(e)));
     g.appendChild(path);
-    // The label rides the curve at 40% of its length, clear of the arrowhead.
-    const at = curveAt(curve, 0.4);
     const labelG = svgElement('g', { class: 'map-edge-label-g' + (e.errors ? ' is-bad' : '') });
-    const halo = svgElement('rect', { class: 'map-edge-halo', x: at.x - 20, y: at.y - 18, width: 40, height: 14, rx: 3 });
-    const label = svgElement('text', { class: 'map-edge-label', x: at.x, y: at.y - 6, 'text-anchor': 'middle' },
+    const halo = svgElement('rect', { class: 'map-edge-halo', x: at.x - 20, y: at.y - LABEL_H / 2, width: 40, height: LABEL_H, rx: 3 });
+    const label = svgElement('text', { class: 'map-edge-label', x: at.x, y: at.y + 3.5, 'text-anchor': 'middle' },
       svgElement('tspan', {}, count(e.calls)),
       e.errors ? svgElement('tspan', { class: 'map-edge-err', dx: '5' }, count(e.errors) + ' err') : null);
     labelG.appendChild(halo);
@@ -530,15 +714,13 @@ export function render(root, ctx) {
     return { edge: g, label: labelG };
   }
 
-  /** The halo is sized from the laid-out text, so it never clips the label. */
+  /** The halo is as wide as the laid-out text needs, and only as high as a lane allows. */
   function sizeHalo(ref) {
     let box = null;
     try { box = ref.label.getBBox(); } catch (err) { box = null; }
     if (!box || !box.width) return;
     ref.halo.setAttribute('x', box.x - 3);
-    ref.halo.setAttribute('y', box.y - 3);
     ref.halo.setAttribute('width', box.width + 6);
-    ref.halo.setAttribute('height', box.height + 6);
   }
 
   function edgeTitle(e) {

@@ -1,9 +1,12 @@
 // pages/map.js: the columns of the service map and the curve of an edge (pages.adoc#map).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { layout, edgeCurve, crosses, curveAt, curveBounds, cubicAt, curvePath, fitScale } from '../../main/resources/public/assets/js/pages/map.js';
+import {
+  layout, edgeCurve, crosses, curveAt, curveBounds, cubicAt, curvePath, fitScale, routeEdges, placeLabels, labelWidth,
+} from '../../main/resources/public/assets/js/pages/map.js';
 
 const node = (id, kind, name = id) => ({ id, kind, name });
+const keyOf = (e) => e.from + '\u0000' + e.to;
 
 /**
  * The demo's map: `user` and `load-gen` call the three web services, `spring-orders` calls
@@ -27,12 +30,51 @@ function demoMap() {
   };
 }
 
+/** The demo map with the management databases, as #479 measured it, each edge with a call count. */
+function issueMap() {
+  const map = demoMap();
+  ['34623', '39563', '40603', '42845'].forEach((port) => map.nodes.push(node('db:m' + port, 'db', 'h2:management_db_' + port)));
+  map.edges.push({ from: 'svc:batch-worker', to: 'db:m34623' }, { from: 'svc:servlet-warehouse', to: 'db:m39563' }, { from: 'svc:silk-bookstore', to: 'db:m40603' });
+  map.edges.forEach((e) => { e.calls = 1200; e.errors = 0; });
+  return map;
+}
+
+/** The answer of a real /api/map, on which `batch-worker` and `load-gen` shared a gap and read as one bar. */
+function realMap() {
+  const db = (name) => node('db:h2:' + name, 'db', 'h2:~/db/spider-sense/' + name);
+  const call = (from, to, calls, errors = 0) => ({ from, to, calls, errors });
+  return {
+    nodes: [
+      node('user', 'user', 'Clients'),
+      ...['batch-worker', 'load-gen', 'servlet-warehouse', 'silk-bookstore', 'spring-orders'].map((name) => node('svc:' + name, 'service', name)),
+      ...['bookstore', 'orders', 'warehouse', 'worker'].map(db),
+      node('http:localhost:8083', 'http', 'localhost:8083'),
+    ],
+    edges: [
+      call('svc:batch-worker', 'db:h2:worker', 38796),
+      call('svc:silk-bookstore', 'db:h2:bookstore', 5712),
+      call('svc:servlet-warehouse', 'db:h2:warehouse', 4995),
+      call('svc:spring-orders', 'db:h2:orders', 2632),
+      call('svc:load-gen', 'svc:spring-orders', 625, 4),
+      call('svc:load-gen', 'svc:silk-bookstore', 595, 18),
+      call('svc:load-gen', 'svc:servlet-warehouse', 472, 24),
+      call('svc:spring-orders', 'svc:silk-bookstore', 348),
+      call('user', 'svc:servlet-warehouse', 2),
+      call('user', 'svc:silk-bookstore', 1),
+      call('user', 'svc:spring-orders', 1),
+      call('svc:load-gen', 'http:localhost:8083', 1, 1),
+    ],
+  };
+}
+
 /** Every edge of a map as the page routes it, with the boxes of all its nodes. */
 function routed({ nodes, edges }) {
-  const { positions } = layout(nodes, edges);
-  const boxes = nodes.map((n) => ({ id: n.id, ...positions.get(n.id) }));
-  const curves = edges.map((e) => edgeCurve(positions.get(e.from), positions.get(e.to), boxes.filter((o) => o.id !== e.from && o.id !== e.to)));
-  return { positions, boxes, curves };
+  const { placed, curves } = routeEdges(nodes, edges);
+  return {
+    positions: placed.positions,
+    boxes: nodes.map((n) => ({ id: n.id, ...placed.positions.get(n.id) })),
+    curves: edges.map((e) => curves.get(keyOf(e))),
+  };
 }
 
 /** The curve as `count` points along it, each cubic of a chain sampled evenly. */
@@ -66,6 +108,58 @@ function crossingPairs(edges, curves) {
 }
 
 const rowsOf = (positions, ids) => ids.map((id) => positions.get(id).y);
+
+/** The two distances the map promises: edges closer than `APART` run level for `ALONG` at most. */
+const APART = 8, ALONG = 60;
+
+/** A curve's height at every 2 px of x. */
+function profileOf(curve) {
+  const heights = new Map();
+  for (const p of pointsOf(curve, 1800)) heights.set(Math.round(p.x / 2) * 2, p.y);
+  return heights;
+}
+
+/** The pairs of edges that run level, one in four at most, closer than APART for further than ALONG. */
+function sharedStretches(edges, curves) {
+  const walks = edges.map((e, i) => (e.from === e.to ? null : profileOf(curves[i])));
+  const level = (heights, x) => Math.abs(heights.get(x) - heights.get(x - 2)) <= 0.5;
+  const shared = [];
+  edges.forEach((e, i) => {
+    for (let j = i + 1; j < edges.length; j++) {
+      if (!walks[i] || !walks[j]) continue;
+      let run = 0, longest = 0;
+      for (const x of [...walks[i].keys()].sort((p, q) => p - q)) {
+        const together = walks[j].has(x) && walks[i].has(x - 2) && walks[j].has(x - 2)
+          && Math.abs(walks[i].get(x) - walks[j].get(x)) < APART - 1e-6 && level(walks[i], x) && level(walks[j], x);
+        run = together ? run + 2 : 0;
+        longest = Math.max(longest, run);
+      }
+      if (longest > ALONG) shared.push(`${e.from} to ${e.to} and ${edges[j].from} to ${edges[j].to}: ${longest} px`);
+    }
+  });
+  return shared;
+}
+
+/** The label boxes of a map, by edge, as the page would place them. */
+function labelsOf({ nodes, edges }) {
+  const { boxes, curves } = routed({ nodes, edges });
+  const labels = edges.map((e, i) => ({ key: keyOf(e), curve: curves[i], width: labelWidth(e) }));
+  const points = placeLabels(labels, boxes);
+  return {
+    boxes,
+    curves,
+    points,
+    labels: labels.map(({ key, width }) => ({ key, width, ...points.get(key), left: points.get(key).x - width / 2, right: points.get(key).x + width / 2, top: points.get(key).y - 7, bottom: points.get(key).y + 7 })),
+  };
+}
+
+const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+/** The lane an edge in lanes takes across a column. */
+function laneOf(curve, column) {
+  const middle = 22 + column * 260 + 100;
+  return curve.cubics.find((cubic) => cubic.p0.x < middle && cubic.p3.x > middle).p0.y;
+}
 
 test('layout puts the user first, services by their longest path, externals last', () => {
   const nodes = [node('db:x', 'db'), node('svc:c', 'service'), node('svc:a', 'service'), node('user', 'user'), node('svc:b', 'service')];
@@ -155,13 +249,148 @@ test('the demo map puts a database level with its caller and runs no edge under 
 });
 
 test('the demo map with the management databases, as the issue measured it, runs no edge under a node', () => {
-  const map = demoMap();
-  ['34623', '39563', '40603', '42845'].forEach((port) => map.nodes.push(node('db:m' + port, 'db', 'h2:management_db_' + port)));
-  map.edges.push({ from: 'svc:batch-worker', to: 'db:m34623' }, { from: 'svc:servlet-warehouse', to: 'db:m39563' }, { from: 'svc:silk-bookstore', to: 'db:m40603' });
+  const map = issueMap();
   const { boxes, curves } = routed(map);
   map.edges.forEach((e, i) => assert.deepEqual(nodesUnder(e, curves[i], boxes), [], e.from + ' to ' + e.to));
   // 18 crossing pairs on this reconstruction before; the issue's own run measured 21.
   assert.ok(crossingPairs(map.edges, curves) <= 5, 'crossing pairs: ' + crossingPairs(map.edges, curves));
+});
+
+test('the edges of the real map that shared a gap each take a lane of their own', () => {
+  const map = realMap();
+  const { boxes, curves, positions } = routed(map);
+  const curveOf = (from, to) => curves[map.edges.findIndex((e) => e.from === from && e.to === to)];
+  const worker = laneOf(curveOf('svc:batch-worker', 'db:h2:worker'), 2);
+  const silk = laneOf(curveOf('svc:load-gen', 'svc:silk-bookstore'), 2);
+  const gapTop = positions.get('svc:servlet-warehouse').y + 64, gapBottom = positions.get('svc:spring-orders').y;
+  assert.deepEqual([silk, worker], [gapTop + (gapBottom - gapTop) / 3, gapTop + (2 * (gapBottom - gapTop)) / 3], 'evenly across the gap');
+  map.edges.forEach((e, i) => assert.deepEqual(nodesUnder(e, curves[i], boxes), [], e.from + ' to ' + e.to));
+  assert.deepEqual(sharedStretches(map.edges, curves), []);
+});
+
+test('no two edges of the issue map run together, and the map keeps its row pitch', () => {
+  const map = issueMap();
+  const { curves, positions } = routed(map);
+  assert.deepEqual(sharedStretches(map.edges, curves), []);
+  assert.equal(positions.get('svc:spring-orders').y - positions.get('svc:servlet-warehouse').y, 96);
+});
+
+test('a gap too low for its edges raises the row pitch of the whole map, and no two coincide', () => {
+  const rows = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+  const nodes = [
+    ...['a', 'b', 'c', 's'].map((name) => node('svc:' + name, 'service', name)),
+    ...['m', 'n', 'o'].flatMap((column) => rows.map((i) => node('svc:' + column + i, 'service', column + i))),
+    ...rows.map((i) => node('db:' + i, 'db', 'd' + i)),
+  ];
+  const edges = [
+    ...rows.map((i) => ({ from: 'svc:a', to: 'svc:m' + i })),
+    ...rows.map((i) => ({ from: 'svc:m' + i, to: 'svc:n' + i })),
+    ...rows.map((i) => ({ from: 'svc:n' + i, to: 'svc:o' + i })),
+    ...rows.slice(0, 4).map((i) => ({ from: 'svc:o' + i, to: 'db:' + i })),
+    ...rows.slice(4).map((i) => ({ from: 'svc:s', to: 'db:' + i })),
+  ];
+  const { positions, curves, boxes } = routed({ nodes, edges });
+  const crowded = edges.map((e, i) => ({ e, curve: curves[i] })).filter(({ e }) => e.from === 'svc:s');
+  const lanes = crowded.map(({ curve }) => laneOf(curve, 2)).sort((a, b) => a - b);
+  assert.equal(positions.get('svc:m1').y - positions.get('svc:m0').y, 112, 'five edges take 48 px of gap: 64 + 8 × 6');
+  const top = positions.get('svc:m3').y + 64;
+  assert.deepEqual(lanes, [top + 8, top + 16, top + 24, top + 32, top + 40], 'each 8 px from the next, and from the nodes');
+  assert.equal(new Set(rows.map((i) => positions.get('svc:n' + i).y - positions.get('svc:m' + i).y)).size, 1, 'every row moves together');
+  assert.deepEqual(sharedStretches(edges, curves), []);
+  edges.forEach((e, i) => assert.deepEqual(nodesUnder(e, curves[i], boxes), [], e.from + ' to ' + e.to));
+});
+
+test('three edges fit a gap of the default pitch, 8 px apart and 8 px from the nodes', () => {
+  const nodes = [
+    ...['a', 'b', 's'].map((name) => node('svc:' + name, 'service', name)),
+    ...[0, 1, 2, 3, 4, 5, 6].flatMap((i) => [node('svc:m' + i, 'service', 'm' + i), node('svc:n' + i, 'service', 'n' + i)]),
+    ...[0, 1, 2, 3, 4, 5, 6, 7].map((i) => node('db:' + i, 'db', 'd' + i)),
+  ];
+  const edges = [
+    ...[0, 1, 2, 3, 4, 5, 6].flatMap((i) => [{ from: 'svc:a', to: 'svc:m' + i }, { from: 'svc:m' + i, to: 'svc:n' + i }]),
+    ...[0, 1, 2, 3].map((i) => ({ from: 'svc:n' + i, to: 'db:' + i })),
+    ...[4, 5, 6, 7].map((i) => ({ from: 'svc:s', to: 'db:' + i })),
+  ];
+  const { positions, curves } = routed({ nodes, edges });
+  assert.equal(positions.get('svc:m1').y - positions.get('svc:m0').y, 96);
+  const lanes = edges.flatMap((e, i) => (e.from === 'svc:s' && curves[i].cubics ? [laneOf(curves[i], 2)] : [])).sort((a, b) => a - b);
+  const gap = positions.get('svc:s').y + 64;
+  assert.deepEqual(lanes.filter((y) => y > gap && y < gap + 32), [gap + 8, gap + 16, gap + 24]);
+});
+
+test('the lanes turn on the nodes and the edges alone, and on nothing the API changes', () => {
+  const map = realMap();
+  const seen = labelsOf(map);
+  const reordered = { nodes: [...map.nodes].reverse(), edges: [...map.edges].reverse() };
+  const again = labelsOf(reordered);
+  map.edges.forEach((e, i) => {
+    assert.deepEqual(again.curves[map.edges.length - 1 - i], seen.curves[i], keyOf(e));
+    assert.deepEqual(again.points.get(keyOf(e)), seen.points.get(keyOf(e)), keyOf(e));
+  });
+});
+
+for (const [name, map] of [['the real map', realMap()], ['the issue map', issueMap()]]) {
+  test(`no two labels of ${name} overlap, and none sits on a node`, () => {
+    const { labels, boxes } = labelsOf(map);
+    labels.forEach((a, i) => {
+      for (const b of labels.slice(i + 1)) assert.equal(overlap(a, b), false, a.key + ' and ' + b.key);
+      for (const o of boxes) {
+        const box = { left: o.x, right: o.x + 200, top: o.y, bottom: o.y + 64 };
+        assert.equal(overlap(a, box), false, a.key + ' on ' + o.id);
+      }
+    });
+  });
+}
+
+test('a label stays on its own edge, or just above it when the edge is too short to show beside it', () => {
+  const map = realMap();
+  const { labels, curves } = labelsOf(map);
+  labels.forEach((label, i) => {
+    const distance = Math.min(...pointsOf(curves[i], 3000).map((p) => Math.hypot(p.x - label.x, p.y - label.y)));
+    const short = Math.hypot(curves[i].p3.x - curves[i].p0.x, curves[i].p3.y - curves[i].p0.y) < 2 * label.width;
+    assert.ok(short ? distance < 11 : distance < 1, label.key + ' is ' + distance + ' px from its edge');
+  });
+});
+
+test('a label moves off another edge when it can, as it would read as theirs there', () => {
+  const level = { p0: { x: 0, y: 100 }, c1: { x: 150, y: 100 }, c2: { x: 250, y: 100 }, p3: { x: 400, y: 100 } };
+  const across = { p0: { x: 130, y: 0 }, c1: { x: 160, y: 0 }, c2: { x: 160, y: 200 }, p3: { x: 190, y: 200 } };   // a channel's steep S
+  const placed = placeLabels([{ key: 'level', curve: level, width: 40 }, { key: 'across', curve: across, width: 40 }], []);
+  const { x } = placed.get('level');
+  assert.ok(Math.abs(x - 160) > 20, 'it left the crossing at 40%: ' + x);
+  assert.equal(placeLabels([{ key: 'level', curve: level, width: 40 }], []).get('level').x, cubicAt(level.p0, level.c1, level.c2, level.p3, 0.4).x, 'alone it stays there');
+});
+
+/** A level cubic, from x to x + width at height y. */
+const levelCurve = (x, width, y) => ({ p0: { x, y }, c1: { x: x + width / 2, y }, c2: { x: x + width / 2, y }, p3: { x: x + width, y } });
+
+test('two edges that want one place for their labels each get their own', () => {
+  const above = levelCurve(0, 400, 100), below = levelCurve(0, 400, 110);
+  const placed = placeLabels([{ key: 'above', curve: above, width: 40 }, { key: 'below', curve: below, width: 40 }], []);
+  assert.ok(Math.abs(placed.get('above').x - placed.get('below').x) >= 40, 'they share no stretch of x');
+});
+
+test('an edge too short to show beside its label has it just above the curve', () => {
+  const short = levelCurve(200, 60, 100);
+  assert.equal(placeLabels([{ key: 'short', curve: short, width: 40 }], []).get('short').y, 90, '10 px above');
+  assert.equal(placeLabels([{ key: 'long', curve: levelCurve(0, 400, 100), width: 40 }], []).get('long').y, 100, 'a long one has it on the line');
+});
+
+test('the shortest edge places its label first, having the fewest places, whatever the order listed', () => {
+  const long = { key: 'long', curve: levelCurve(0, 560, 88), width: 40 };
+  const short = { key: 'short', curve: levelCurve(190, 60, 100), width: 40 };
+  for (const listed of [[long, short], [short, long]]) {
+    const placed = placeLabels(listed, []);
+    const a = placed.get('long'), b = placed.get('short');
+    assert.ok(Math.abs(a.x - b.x) >= 40 || Math.abs(a.y - b.y) >= 14, 'the long edge gave way: ' + a.x + ' and ' + b.x);
+    assert.ok(a.x > 240, 'the long edge has the room to move: ' + a.x);
+  }
+});
+
+test('a label never takes a node or another label to keep off an edge', () => {
+  const level = { p0: { x: 0, y: 100 }, c1: { x: 150, y: 100 }, c2: { x: 250, y: 100 }, p3: { x: 400, y: 100 } };
+  const point = placeLabels([{ key: 'level', curve: level, width: 40 }], [{ x: 0, y: 68 }]).get('level');
+  assert.ok(point.x - 20 >= 200, 'clear of the node over the first half: ' + point.x);
 });
 
 /** Rows of nodes in a column that an edge has to pass. */
@@ -252,6 +481,27 @@ test('on any map no edge runs under a node it does not join', () => {
     });
   }
   assert.ok(chains > 0, 'some of those maps need the gaps');
+});
+
+test('on any map no two edges read as one, whatever the pitch it takes', () => {
+  let state = 489;
+  const random = () => { state = (state * 1664525 + 1013904223) % 4294967296; return state / 4294967296; };
+  let raised = 0;
+  for (let i = 0; i < 30; i++) {
+    const map = randomMap(random);
+    const { curves, positions } = routed(map);
+    assert.deepEqual(sharedStretches(map.edges, curves), [], 'map ' + i);
+    const listed = routed({ nodes: [...map.nodes].reverse(), edges: [...map.edges].reverse() });
+    assert.deepEqual([...listed.curves].reverse(), curves, 'map ' + i + ', listed the other way round');
+    const heights = [...new Set([...positions.values()].map((p) => p.y))].sort((a, b) => a - b);
+    if (heights[1] - heights[0] > 96) raised++;
+  }
+  assert.ok(raised > 0, 'some of those maps need taller gaps');
+});
+
+test('a taller layout lowers the fit no further than the legible scale', () => {
+  assert.equal(fitScale(1300, 603, 1182, 758), 1182 / 1300, 'the real map, held by its width at 1440');
+  assert.equal(fitScale(1300, 2400, 1182, 758), 0.75, 'and a map too tall for that scrolls instead');
 });
 
 test('the map fits its panel, never grows past its natural size and stops at a legible scale', () => {
