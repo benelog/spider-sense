@@ -86,7 +86,7 @@ class TextTest {
     void anErrorMessageWithANewlineAndABarStaysInItsRow() {
         Stats.ErrorGroup group = new Stats.ErrorGroup("abcdefabcdef", "svc", "org.h2.Jdbc|Exception",
                 H2_MESSAGE, 3, 1_000_000L, 1_050_000L,
-                List.of(new Stats.EndpointCount("GET /a|b", 3)), null);
+                List.of(new Stats.EndpointCount("GET /a|b", 3)), null, null);
 
         String text = Text.errors(WINDOW, null, List.of(group), 3, false, new CodeFrames(null),
                 "http://localhost:4000");

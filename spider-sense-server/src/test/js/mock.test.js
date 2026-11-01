@@ -63,6 +63,18 @@ test('a database span\'s summary is the operation and the table, as the server w
   for (const s of summaries) assert.match(s, /^[A-Z]+ \w+$/, s);
 });
 
+test('an error group gives the call it is, null when it is no call, and a failed call has no chain', async () => {
+  const { body } = await get('/api/errors?limit=100');
+  assert.ok(body.errors.length > 0);
+  for (const e of body.errors) {
+    assert.ok('target' in e, e.errorId);
+    if (e.target) {
+      assert.equal(e.message, '');
+      assert.deepEqual((await get('/api/errors/' + e.errorId)).body.chain, []);
+    }
+  }
+});
+
 test('a listed trace gives its root span\'s summary beside its name', async () => {
   const { body: list } = await get('/api/traces?limit=5');
   for (const t of list.traces) {

@@ -34,16 +34,19 @@ class StatsTest {
     }
 
     @Test
-    void withDetailReplacesTheEndpointsAndTheSampleAndNothingElse() {
+    void withDetailReplacesTheEndpointsTheSampleAndTheCallAndNothingElse() {
         Stats.ErrorGroup group = new Stats.ErrorGroup("e1", "orders", "java.lang.IllegalStateException",
-                "boom", 3, 1_000L, 2_000L, List.of(), null);
+                "boom", 3, 1_000L, 2_000L, List.of(), null, null);
         List<Stats.EndpointCount> endpoints = List.of(new Stats.EndpointCount("GET /orders", 3));
         Stats.ErrorSample sample = new Stats.ErrorSample("t1", "s1", 2_000L, "boom", null);
+        Stats.ErrorCall call = new Stats.ErrorCall("GET localhost:8081/api/flaky", "GET");
 
-        Stats.ErrorGroup detailed = group.withDetail(endpoints, sample);
+        Stats.ErrorGroup detailed = group.withDetail(endpoints, sample, call);
 
         assertThat(detailed.endpoints()).isEqualTo(endpoints);
         assertThat(detailed.sample()).isEqualTo(sample);
-        assertThat(detailed.withDetail(List.of(), null)).isEqualTo(group);
+        assertThat(detailed.target()).isEqualTo("GET localhost:8081/api/flaky");
+        assertThat(detailed.withDetail(List.of(), null, null)).isEqualTo(group);
+        assertThat(group.target()).isNull();
     }
 }

@@ -37,6 +37,11 @@ test('the value columns align right and format their key', () => {
   assert.equal(countColumn('calls', 'Calls').render({ calls: 1234 }), '1,234');
   assert.equal(countColumn('calls', 'Calls').align, 'right');
   assert.equal(messageColumn(5).render({ message: 'abcdefgh' }).textContent, 'abcd…');
+  const call = messageColumn(12).render({ message: '', target: 'GET localhost:8081/api/flaky' });
+  assert.equal(call.textContent, 'GET localho…', 'a group with no message reads the call that failed');
+  assert.equal(call.getAttribute('title'), 'GET localhost:8081/api/flaky');
+  assert.equal(messageColumn(40).render({ message: 'refused', target: 'GET localhost:8081/api/flaky' }).textContent, 'refused');
+  assert.equal(messageColumn(5).render({ message: '' }).textContent, '', 'and an answer recorded before the field is empty, as it was');
   const seen = seenColumn('firstSeen', 'First seen');
   assert.equal(seen.key, 'firstSeen');
   assert.equal(seen.render({ firstSeen: Date.now() }).textContent, 'now');

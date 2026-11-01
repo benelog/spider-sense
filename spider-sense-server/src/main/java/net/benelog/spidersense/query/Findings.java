@@ -827,7 +827,6 @@ public final class Findings {
         List<Stats.ErrorGroup> groups = evidence
                 ? queries.errors(window, service, Queries.ALL_GROUPS, null, reads::ancestry)
                 : queries.errorGroups(window, service, Queries.ALL_GROUPS, null);
-        Map<String, CallError> calls = evidence ? callErrors(window, groups) : Map.of();
         for (Stats.ErrorGroup group : groups) {
             if (group.count() <= 0) {
                 continue;
@@ -836,10 +835,10 @@ public final class Findings {
             List<String> traces = evidence ? traceIds(queries.tracesContaining(window,
                     Queries.SpanMatch.error(group.errorId()), EVIDENCE_TRACES,
                     Queries.TraceOrder.NEWEST)) : List.of();
-            CallError call = calls.get(group.errorId());
+            Stats.ErrorCall call = group.call();
             // An error from a call is said by the call; the caller's endpoint follows when it is
             // another span than the call itself, which a client root span is not.
-            String place = call == null ? " in " + where : " from " + call.call()
+            String place = call == null ? " in " + where : " from " + call.target()
                     + (group.endpoints().isEmpty() || where.equals(call.name()) ? "" : " in " + where);
             String failedIn = call == null ? null : failedServerIn(traces, group);
 
@@ -872,63 +871,6 @@ public final class Findings {
             found.add(new Ranked(finding, group.count()));
         }
         return found;
-    }
-
-    /**
-     * The call an error group's spans are, when most of them are outbound HTTP calls: the
-     * most frequent {@link Queries#callName} ({@code GET localhost:8081/api/flaky}) and the
-     * span name it starts with.
-     */
-    private record CallError(String call, String name) {
-    }
-
-    /**
-     * The groups whose occurrences are mostly failed outbound HTTP calls, by error id.
-     *
-     * <p>Such a span carries {@code error.type} {@code 500} and no message, so without its
-     * target the finding would read {@code 500 in GET}: the call's name and target are in the
-     * attributes, which are read here for the failed calls of the window alone
-     * (findings.adoc#error).
-     */
-    private Map<String, CallError> callErrors(Window window, List<Stats.ErrorGroup> groups) {
-        Map<String, Long> counts = new HashMap<>();
-        for (Stats.ErrorGroup group : groups) {
-            counts.put(group.errorId(), group.count());
-        }
-        if (counts.isEmpty()) {
-            return Map.of();
-        }
-        Where where = Where.window(window, null).and("error").and("kind = 'CLIENT'")
-                .and("category = 'http'").andIn("error_id", counts.keySet());
-        Map<String, Map<String, Long>> byGroup = new HashMap<>();
-        Map<String, String> names = new HashMap<>();
-        sql.forEach("SELECT error_id, " + Rows.SPAN_COLUMNS + " FROM span WHERE " + where.sql(),
-                where.params(), rs -> {
-                    SpanRecord span = Rows.span(rs);
-                    String call = Queries.callName(span);
-                    byGroup.computeIfAbsent(rs.getString("error_id"), id -> new HashMap<>())
-                            .merge(call, 1L, Long::sum);
-                    names.putIfAbsent(call, span.name());
-                });
-        Map<String, CallError> calls = new HashMap<>();
-        byGroup.forEach((errorId, byCall) -> {
-            long total = 0;
-            String top = null;
-            long most = 0;
-            for (Map.Entry<String, Long> each : byCall.entrySet()) {
-                long count = each.getValue();
-                total += count;
-                if (top == null || count > most || (count == most && each.getKey().compareTo(top) < 0)) {
-                    top = each.getKey();
-                    most = count;
-                }
-            }
-            if (top != null && total * 2 > counts.getOrDefault(errorId, 0L)) {
-                calls.put(errorId, new CallError(top, Objects.requireNonNull(names.get(top),
-                        "every call was named")));
-            }
-        });
-        return calls;
     }
 
     /**

@@ -474,11 +474,15 @@ With `format=text` it answers the group as the `queries` rendering prints it (xr
 [source,json]
 ----
 { "errorId": "…", "service": "…", "type": "java.lang.IllegalStateException", "message": "Order ? is already shipped",
+  "target": "GET localhost:8081/api/flaky" | null,
   "count": 12, "firstSeen": ..., "lastSeen": ...,
   "endpoints": [ { "name": "POST /orders/{id}/ship", "endpointId": "…" | null, "count": 12 } ],
   "sample": { "traceId": "…", "spanId": "…", "at": ..., "message": "Order 42 is already shipped", "stacktrace": "…" } | null,
   "series": [0, 2, 0, 1, ...] }
 ----
+
+`target` is the outbound HTTP call the group's occurrences mostly are, the call an `error` finding's title names (xref:findings.adoc#error[error]), and `null` for any other group.
+A failed call with no exception has a status for its `type` and an empty `message`, so `target` is what says what failed.
 
 `series` is the group's occurrences per time bucket over the window, oldest first, which the Errors page draws as a sparkline.
 The buckets are the window's (`window.bucketMs`, the Overview's), merged `⌈n / 30⌉` at a time from the oldest, so there are at most 30 points and they sum to `count`.

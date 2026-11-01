@@ -86,7 +86,7 @@ export function render(root, ctx) {
       h('div.row', { style: { gap: '8px' } },
         h('span.mono', { style: { fontSize: '14px' } }, h('span.muted', pkg), h('b', name)),
         serviceChip(e.service)),
-      h('div', { style: { color: 'var(--err-text)' } }, e.message || ''),
+      h('div', { style: { color: 'var(--err-text)' } }, e.message || e.target || ''),
       e.sample ? h('div.row', { style: { gap: '12px' } },
         h('span.muted', { style: { fontSize: '11px' } }, 'sample'),
         idButton(e.sample.traceId, 'Copy trace id'),
@@ -114,6 +114,8 @@ export function render(root, ctx) {
 
     const code = data.code || [];
     lastChain = data.chain || [];
+    // With no chain there is no stack to read either way (pages.adoc#error).
+    framesSwitch.hidden = !lastChain.length;
     fill(stackBody,
       code.length
         ? codeFrames(h('div.f-code', { style: { marginBottom: '12px' } }, h('div.sub-head', 'Code')), code)

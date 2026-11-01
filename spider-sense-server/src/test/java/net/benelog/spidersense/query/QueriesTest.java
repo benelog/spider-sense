@@ -549,6 +549,30 @@ class QueriesTest {
         assertThat(group.sample().message()).isEqualTo("Order 43 is already shipped");
     }
 
+    /** A failed call has a status for a type and no message: its target is what says what failed. */
+    @Test
+    void anErrorGroupOfFailedCallsNamesTheCallItsFindingNames() {
+        for (int i = 1; i <= 2; i++) {
+            decoder.ingest(Otlp.traces(Otlp.service("load-gen"),
+                    Otlp.span(traceId(i), spanId(i), "GET", Span.SpanKind.SPAN_KIND_CLIENT, NOW + i, 5,
+                            Otlp.attr("http.request.method", "GET"), Otlp.attr("http.response.status_code", 500),
+                            Otlp.attr("error.type", "500"), Otlp.attr("server.address", "localhost"),
+                            Otlp.attr("server.port", 8081), Otlp.attr("url.full", "http://localhost:8081/api/flaky/" + i))));
+        }
+        decoder.ingest(Otlp.traces(Otlp.service("orders"), Otlp.failing(
+                Otlp.span(traceId(3), spanId(3), "POST /orders", Span.SpanKind.SPAN_KIND_SERVER, NOW, 5),
+                "java.lang.IllegalStateException", "no", "at Orders.place")));
+        flush();
+
+        List<Stats.ErrorGroup> groups = queries.errors(window, null, 100, null);
+
+        assertThat(groups).extracting(Stats.ErrorGroup::type, Stats.ErrorGroup::message, Stats.ErrorGroup::target)
+                .containsExactlyInAnyOrder(tuple("500", "", "GET localhost:8081/api/flaky/?"),
+                        tuple("java.lang.IllegalStateException", "no", null));
+        assertThat(queries.errorGroups(window, null, 100, null)).extracting(Stats.ErrorGroup::target)
+                .as("the aggregate alone reads no span").containsOnlyNulls();
+    }
+
     private static String wrapped(String outerMessage, String rootType, String rootFrame) {
         return """
                 org.springframework.dao.DataIntegrityViolationException: %s

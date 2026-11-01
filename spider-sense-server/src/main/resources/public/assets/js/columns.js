@@ -38,11 +38,17 @@ export function errorTypeColumn({ short = false, ...extra } = {}) {
   };
 }
 
-/** An error group's message, cut at `max` characters, the whole of it in the title. */
+/**
+ * An error group's message, or the call that failed when it has none, cut at `max` characters,
+ * the whole of it in the title.
+ */
 export function messageColumn(max, extra = {}) {
   return {
     key: 'message', label: 'Message', cls: 'wide',
-    render: (e) => h('span.cell-ellipsis', { title: e.message }, truncate(e.message, max)),
+    render: (e) => {
+      const text = e.message || e.target;
+      return h('span.cell-ellipsis', { title: text }, truncate(text, max));
+    },
     ...extra,
   };
 }

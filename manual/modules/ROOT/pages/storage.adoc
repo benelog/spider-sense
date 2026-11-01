@@ -365,6 +365,7 @@ Every outbound HTTP span of the window is read, with no limit, because the call'
 A row is held as the names it is grouped by and its measures, without its attributes, which are read again by span id for the one call a finding takes its code from.
 For one service the walk reads only the traces that have a span of that service in the window, which is where every entry span its spans can reach lies.
 The query and error lists read it the same way, so a finding's callers and endpoints are the list's, except that a `slow-query` finding's callers leave out the calls an ignored endpoint's trace made, which the queries page still lists.
+The error list also reads the failed outbound HTTP calls of its groups in the window, by the `error_id` index, because a group's `target` is made from their attributes.
 * The traces that contain a group (a finding's evidence and sample, the slowest and newest traces of the endpoint, query and error pages): `SELECT * FROM trace t WHERE t.start_ms BETWEEN ? AND ? AND t.trace_id IN (SELECT s.trace_id FROM span s WHERE s.<group> = ? AND s.start_ms BETWEEN ? AND ?)`.
 The matching span starts in the window too, so the subquery is a range of the group's `(…, start_ms)` index.
 It costs the window's share of the group, never its whole history.

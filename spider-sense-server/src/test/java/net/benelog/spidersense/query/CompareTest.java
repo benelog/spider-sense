@@ -310,7 +310,7 @@ class CompareTest {
 
     private static Stats.ErrorGroup errorGroup(String id, long count) {
         return new Stats.ErrorGroup(id, "orders", "java.lang.IllegalStateException", "boom " + id,
-                count, 0, 0, List.of(), null);
+                count, 0, 0, List.of(), null, null);
     }
 
     private static Compare.Snapshot snapshot(Window window, long requests,
@@ -410,7 +410,7 @@ class CompareTest {
         Compare.Snapshot one = snapshot(before, 10, Map.of(), Map.of(), Map.of(),
                 Map.of("e1", errorGroup("e1", 2), "e2", errorGroup("e2", 9)));
         Stats.ErrorGroup renamed = new Stats.ErrorGroup("e1", "orders", "java.lang.IllegalStateException",
-                "renamed", 7, 0, 0, List.of(), null);
+                "renamed", 7, 0, 0, List.of(), null, null);
         Compare.Snapshot two = snapshot(after, 10, Map.of(), Map.of(), Map.of(),
                 Map.of("e1", renamed, "e2", errorGroup("e2", 12)));
 

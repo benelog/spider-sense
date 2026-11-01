@@ -418,6 +418,7 @@ class ApiTest {
             JsonObject error = errors.getArray("errors").get(0).asObject();
             assertThat(error.getString("type")).isEqualTo("java.lang.IllegalStateException");
             assertThat(error.getString("message")).isEqualTo("Order ? is already shipped");
+            assertThat(error.get("target").isNull()).isTrue();
             assertThat(error.getLong("count")).isEqualTo(1);
             assertThat(error.getObject("sample").getString("stacktrace")).isEqualTo("at Orders.ship(..)");
             JsonObject errorDetail =
@@ -432,6 +433,29 @@ class ApiTest {
             JsonObject cause = errorDetail.getArray("chain").get(0).asObject();
             assertThat(cause.getString("type")).isEmpty();
             assertThat(cause.getArray("frames").get(0).asString()).isEqualTo("Orders.ship(..)");
+        });
+    }
+
+    /** A failed call has no message and no stack, so its target is all the group can say of it. */
+    @Test
+    void anErrorGroupOfFailedCallsNamesTheCall() {
+        serve((client, assembly) -> {
+            postProtobuf(client, "/v1/traces", Otlp.traces(Otlp.service("load-gen"),
+                    Otlp.span(TRACE, ROOT, "GET", Span.SpanKind.SPAN_KIND_CLIENT, NOW, 20,
+                            Otlp.attr("http.request.method", "GET"), Otlp.attr("http.response.status_code", 500),
+                            Otlp.attr("error.type", "500"), Otlp.attr("server.address", "localhost"),
+                            Otlp.attr("server.port", 8081), Otlp.attr("url.full", "http://localhost:8081/api/flaky")))
+                    .toByteArray());
+
+            JsonObject error = json(client.get("/api/errors" + windowQuery())).getArray("errors").get(0).asObject();
+            assertThat(error.getString("type")).isEqualTo("500");
+            assertThat(error.getString("message")).isEmpty();
+            assertThat(error.getString("target")).isEqualTo("GET localhost:8081/api/flaky");
+            JsonObject detail = json(client.get("/api/errors/" + error.getString("errorId") + windowQuery()));
+            assertThat(detail.getObject("error").getString("target")).isEqualTo("GET localhost:8081/api/flaky");
+            assertThat(detail.getArray("chain")).isEmpty();
+            String text = client.get("/api/errors" + windowQuery() + "&format=text").body();
+            assertThat(text).as("the text rendering names no target of its own").doesNotContain("localhost:8081");
         });
     }
 

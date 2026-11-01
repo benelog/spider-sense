@@ -463,6 +463,7 @@ public final class Codecs {
                 .put("service", group.service())
                 .put("type", group.type())
                 .put("message", group.message())
+                .put("target", group.target())
                 .put("count", group.count())
                 .put("firstSeen", group.firstSeen())
                 .put("lastSeen", group.lastSeen())

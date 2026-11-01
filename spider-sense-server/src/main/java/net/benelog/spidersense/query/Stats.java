@@ -142,14 +142,35 @@ public final class Stats {
             @Nullable String stacktrace) {
     }
 
+    /**
+     * The outbound HTTP call an error group's occurrences mostly are.
+     *
+     * @param target the most frequent {@link Queries#callName}, {@code GET localhost:8081/api/flaky}
+     * @param name   the span name it starts with
+     */
+    public record ErrorCall(String target, String name) {
+    }
+
+    /**
+     * One group of failures.
+     *
+     * @param call what {@link Queries#errors} found the occurrences to be, when they are a call
+     */
     public record ErrorGroup(String errorId, String service, @Nullable String type,
             @Nullable String message, long count,
-            long firstSeen, long lastSeen, List<EndpointCount> endpoints, @Nullable ErrorSample sample) {
+            long firstSeen, long lastSeen, List<EndpointCount> endpoints, @Nullable ErrorSample sample,
+            @Nullable ErrorCall call) {
 
-        /** The same group, with where it occurred and its newest occurrence. */
-        public ErrorGroup withDetail(List<EndpointCount> occurredIn, @Nullable ErrorSample newest) {
+        /** The same group, with where it occurred, its newest occurrence and the call it is. */
+        public ErrorGroup withDetail(List<EndpointCount> occurredIn, @Nullable ErrorSample newest,
+                @Nullable ErrorCall failedCall) {
             return new ErrorGroup(errorId, service, type, message, count, firstSeen, lastSeen,
-                    occurredIn, newest);
+                    occurredIn, newest, failedCall);
+        }
+
+        /** The call's target, or null for a group that is no failed call (api.adoc#error-group). */
+        public @Nullable String target() {
+            return call == null ? null : call.target();
         }
     }
 

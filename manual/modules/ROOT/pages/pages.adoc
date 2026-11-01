@@ -479,12 +479,13 @@ The *Code* list is the `code` of `+GET /api/queries/{queryId}+`, the application
 == Errors
 
 `#/errors` groups the exceptions by root cause and the application line that threw it (xref:design.adoc#errors[Errors]).
-A row gives the type in monospace with the package dimmed, the message, the service chip, the count, and the endpoints as chips, the first two and then `+n`.
+A row gives the type in monospace with the package dimmed, the message, or the `target` of a group with none, the service chip, the count, and the endpoints as chips, the first two and then `+n`.
 It goes on with the occurrences over the window as a sparkline (inline SVG, 120×28, in `--err`), drawn from `ErrorGroup.series` as the services list draws its own, and when the error was first and last seen.
 A row click opens the error.
 
 [#error]
 `+#/errors/{errorId}+` gives the header with the <<copy-as-markdown,*Copy as Markdown* and *Copy CLI line*>> pair over `+GET /api/errors/{errorId}+` and the `errors` command, a chart of the count, the sample's exception chain, the endpoints, and the recent traces.
+The header reads the type and the message, or the group's `target` when it has no message (xref:api.adoc#error-group[ErrorGroup]).
 The endpoints link to their pages as the query page's callers do.
 
 The chain is the `chain` of `+GET /api/errors/{errorId}+`, one section per cause, innermost first.
@@ -493,7 +494,7 @@ There is no heading when the chain has only one exception.
 Each section shows its type and its message, then its frames and its `... n more` line as a <<stack-traces,folded stack trace>>.
 Above the chain, in the same panel, a *Code* list names the sample's application frames as <<code-frames,code frames>>: the `code` of `+GET /api/errors/{errorId}+`, the frames a finding would carry, the root cause's first.
 The list is left out when there are none.
-With no chain the panel says `This error carried no stack trace.`
+With no chain the panel says `This error carried no stack trace.` and has no *App frames* | *All* toggle.
 
 [#code-frames]
 === Code frames

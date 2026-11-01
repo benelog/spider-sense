@@ -142,6 +142,15 @@ const ERRORS = [
       '\tat org.eclipse.jetty.server.Server.handle(Server.java:563)',
     ].join('\n'),
   },
+  // A failed outbound call: a status for a type, no message and no stack (api.adoc#error-group).
+  {
+    service: 'spring-orders',
+    type: '500',
+    message: '',
+    sample: '',
+    stack: '',
+    target: 'GET localhost:8081/api/books/?',
+  },
 ];
 
 /** Endpoint templates: base latency in ms, the queries each one runs, error and slow rates. */
@@ -152,7 +161,7 @@ const ENDPOINTS = [
   { service: 'silk-bookstore', method: 'GET', route: '/api/books/stats', weight: 5, base: 9, jitter: 5, queries: [2], errorRate: 0.06, errorIndex: 2 },
   { service: 'silk-bookstore', method: 'GET', route: '/slow', weight: 3, base: 40, jitter: 20, queries: [3], errorRate: 0.002 },
   { service: 'silk-bookstore', method: 'GET', route: '/books/{id}/reviews', weight: 9, base: 14, jitter: 9, queries: [2, 2, 2, 2, 2, 2], errorRate: 0.002 },
-  { service: 'spring-orders', method: 'GET', route: '/orders/{id}', weight: 22, base: 9, jitter: 6, queries: [4, 6], calls: '/api/books/{id}', errorRate: 0.004 },
+  { service: 'spring-orders', method: 'GET', route: '/orders/{id}', weight: 22, base: 9, jitter: 6, queries: [4, 6], calls: '/api/books/{id}', errorRate: 0.05, errorIndex: 3 },
   { service: 'spring-orders', method: 'GET', route: '/orders/report', weight: 6, base: 30, jitter: 14, queries: [5], errorRate: 0.005 },
   { service: 'spring-orders', method: 'POST', route: '/orders/{id}/ship', weight: 7, base: 12, jitter: 7, queries: [4, 7], errorRate: 0.10, errorIndex: 0 },
   { service: 'spring-orders', method: 'POST', route: '/orders', weight: 9, base: 18, jitter: 10, queries: [6, 8, 8], calls: '/api/books/{id}', errorRate: 0.006 },
@@ -348,7 +357,7 @@ function makeTrace(at) {
       'user_agent.original': 'load-gen/1.0',
       'thread.name': 'qtp' + Math.floor(between(100, 999)) + '-' + Math.floor(between(10, 60)),
     },
-    events: isError ? [{
+    events: isError && errorDef.stack ? [{
       name: 'exception',
       time: Math.round(at + total * 0.8),
       attributes: {
@@ -684,7 +693,7 @@ function errorGroups(w, service) {
   return [...byId.values()].map(({ def, count, first, last, endpoints, endpointIds, traces: ts }) => {
     const sample = ts[ts.length - 1];
     return {
-      errorId: def.errorId, service: def.service, type: def.type, message: def.message,
+      errorId: def.errorId, service: def.service, type: def.type, message: def.message, target: def.target || null,
       count, firstSeen: first, lastSeen: last,
       endpoints: [...endpoints.entries()].map(([name, c]) => ({ name, endpointId: endpointIds.get(name), count: c })).sort((a, b) => b.count - a.count),
       sample: sample ? { traceId: sample.traceId, spanId: sample.spans[0].spanId, at: sample.start, message: def.sample, stacktrace: def.stack } : null,
@@ -1106,7 +1115,7 @@ function findingsFor(w, service, limit, hideAcked) {
     found.push({
       id: findingId('error', group.service, group.errorId),
       kind: 'error', severity: 'high', service: group.service,
-      title: shortType(group.type) + ' on ' + (group.endpoints[0] ? group.endpoints[0].name : group.service),
+      title: shortType(group.type) + (group.target ? ' from ' + group.target : ' on ' + (group.endpoints[0] ? group.endpoints[0].name : group.service)),
       why: group.count + ' occurrences, the last one ' + Math.round((Date.now() - group.lastSeen) / 1000) + ' s ago',
       subject: { ...NO_SUBJECT, errorId: group.errorId },
       numbers: {

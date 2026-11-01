@@ -19,6 +19,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BiConsumer;
@@ -864,13 +865,60 @@ public final class Queries {
         }
         Map<String, Stats.ErrorSample> samples = errorSamples(window, ids);
         Map<String, List<Stats.EndpointCount>> endpoints = errorEndpoints(window, ids, ancestry);
+        Map<String, Stats.ErrorCall> calls = errorCalls(window, groups);
 
         List<Stats.ErrorGroup> complete = new ArrayList<>(groups.size());
         for (Stats.ErrorGroup group : groups) {
             complete.add(group.withDetail(endpoints.getOrDefault(group.errorId(), List.of()),
-                    samples.get(group.errorId())));
+                    samples.get(group.errorId()), calls.get(group.errorId())));
         }
         return complete;
+    }
+
+    /**
+     * The groups whose occurrences are mostly failed outbound HTTP calls, by error id.
+     *
+     * <p>Such a span carries {@code error.type} {@code 500} and no message, so without its
+     * target the group would say only {@code 500}: the call's name and target are in the
+     * attributes, which are read here for the failed calls of the window alone
+     * (findings.adoc#error).
+     */
+    private Map<String, Stats.ErrorCall> errorCalls(Window window, List<Stats.ErrorGroup> groups) {
+        Map<String, Long> counts = new HashMap<>();
+        for (Stats.ErrorGroup group : groups) {
+            counts.put(group.errorId(), group.count());
+        }
+        Where where = Where.window(window, null).and("error").and("kind = 'CLIENT'")
+                .and("category = 'http'").andIn("error_id", counts.keySet());
+        Map<String, Map<String, Long>> byGroup = new HashMap<>();
+        Map<String, String> names = new HashMap<>();
+        sql.forEach("SELECT error_id, " + Rows.SPAN_COLUMNS + " FROM span WHERE " + where.sql(),
+                where.params(), rs -> {
+                    SpanRecord span = Rows.span(rs);
+                    String call = callName(span);
+                    byGroup.computeIfAbsent(rs.getString("error_id"), id -> new HashMap<>())
+                            .merge(call, 1L, Long::sum);
+                    names.putIfAbsent(call, span.name());
+                });
+        Map<String, Stats.ErrorCall> calls = new HashMap<>();
+        byGroup.forEach((errorId, byCall) -> {
+            long total = 0;
+            String top = null;
+            long most = 0;
+            for (Map.Entry<String, Long> each : byCall.entrySet()) {
+                long count = each.getValue();
+                total += count;
+                if (top == null || count > most || (count == most && each.getKey().compareTo(top) < 0)) {
+                    top = each.getKey();
+                    most = count;
+                }
+            }
+            if (top != null && total * 2 > counts.getOrDefault(errorId, 0L)) {
+                calls.put(errorId, new Stats.ErrorCall(top, Objects.requireNonNull(names.get(top),
+                        "every call was named")));
+            }
+        });
+        return calls;
     }
 
     /**
@@ -893,7 +941,7 @@ public final class Queries {
                 new Stats.ErrorGroup(rs.getString("error_id"), rs.getString("service"),
                         rs.getString("type"), Ids.normaliseMessage(rs.getString("message")),
                         rs.getLong("count"), rs.getLong("first_seen"), rs.getLong("last_seen"),
-                        List.of(), null));
+                        List.of(), null, null));
     }
 
     private Map<String, Stats.ErrorSample> errorSamples(Window window, Set<String> ids) {
@@ -959,9 +1007,9 @@ public final class Queries {
      * The same traces, each with its root span's summary, which an answer that shows a trace
      * needs and a finding that only names it does not.
      *
-     * <p>A summary is made from the span's attributes, and the {@code trace} row holds none, so
-     * it is read after the list is cut: a join in the list itself would seek the root span of
-     * every trace the window holds to keep one page of them (storage.adoc#reads).
+     * <p>A summary is made from the span's attributes and no column holds it, so it is read
+     * after the list is cut: a join in the list itself would seek the root span of every trace
+     * the window holds to keep one page of them (storage.adoc#reads).
      */
     public List<Stats.TraceSummary> withRootSummaries(List<Stats.TraceSummary> traces) {
         Map<String, String> summaries = rootSummaries(traces);
