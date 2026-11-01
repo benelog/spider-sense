@@ -8,7 +8,7 @@ import { formatSql, storedSql } from '../sql.js';
 import { traceTable, schemaLines } from '../widgets.js';
 import { copyButtons, cliLine } from '../copyas.js';
 import { codeFrames } from '../frames.js';
-import { serviceColumn, countColumn, endpointCell } from '../columns.js';
+import { countColumn, endpointCell, fitTable } from '../columns.js';
 import { dur, count, rel, bothTimes } from '../format.js';
 
 export function render(root, ctx) {
@@ -21,25 +21,28 @@ export function render(root, ctx) {
   const chart = chartBox({ title: 'Calls and p95' });
   // The two tables are built once, and a Live refresh gives them new rows, so a focused row
   // and a scrolled table survive it (ui.adoc#live-refresh).
-  const callersTable = table([
+  // A query group is of one service, and so are its callers (api.adoc#callers): the header names it.
+  const callerColumns = [
     { key: 'endpoint', label: 'Endpoint', cls: 'wide', render: (c) => endpointCell(c.endpoint, c.endpointId) },
-    serviceColumn(),
     countColumn('calls', 'Calls'),
-  ], {
+  ];
+  const callersTable = fitTable(table(callerColumns, {
     rowKey: (c) => c.service + '|' + c.endpoint,
     empty: 'No caller recorded.',
-  });
+  }), callerColumns);
   const tracesTable = traceTable([], {
     empty: 'No trace contains this query in this window.',
     match: { label: 'Query', title: "This statement's slowest call in the trace, which the rows are ordered by" },
+    service: () => loaded && loaded.service,
+    wideMin: 160,
   });
   const callersBody = h('div', callersTable);
   const tracesBody = h('div', tracesTable);
-  const half = h('div.grid-2',
+  const lists = h('div.grid-1-2',
     panel({ title: 'Callers' }, callersBody),
     panel({ title: 'Slowest calls' }, tracesBody));
 
-  const layout = skeleton(root, () => [headPanel, statsRow, chart.node, half]);
+  const layout = skeleton(root, () => [headPanel, statsRow, chart.node, lists]);
 
   function paint({ win, data }) {
     const q = data.query || {};

@@ -3,7 +3,7 @@ import './browser-env.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { document } from './fake-dom.js';
-import { impactText, numberText } from '../../main/resources/public/assets/js/pages/findings.js';
+import { impactText, numberText, evidence } from '../../main/resources/public/assets/js/pages/findings.js';
 import { bothTimes } from '../../main/resources/public/assets/js/format.js';
 import * as router from '../../main/resources/public/assets/js/router.js';
 
@@ -75,6 +75,13 @@ test('an open finding\'s evidence follows a refresh, and a resolved one that cam
   assert.match(part('f-why').textContent, /^came back after it was resolved; /);
   assert.equal(part('f-links'), links, 'a part that did not change stays');
   instance.destroy();
+});
+
+test('a name in an evidence list has the whole of it in the title, since the list cuts it (ui.adoc#narrow-screens)', () => {
+  const node = evidence({ id: 'f', kind: 'error', subject: {}, numbers: { endpoints: [{ name: 'GET /api/orders/{id}/enriched', count: 96 }] } }, () => {}, () => null);
+  const name = node.querySelector('.f-list-name');
+  assert.equal(name.textContent, 'GET /api/orders/{id}/enriched');
+  assert.equal(name.getAttribute('title'), 'GET /api/orders/{id}/enriched');
 });
 
 test('a list the limit cut says how many findings there are', async () => {

@@ -7,7 +7,7 @@ import { pageLoader, skeleton } from '../page.js';
 import { chartBox } from '../charts.js';
 import { codeFrames, foldedStack, framesMode } from '../frames.js';
 import { copyButtons, cliLine } from '../copyas.js';
-import { countColumn, endpointCell } from '../columns.js';
+import { countColumn, endpointCell, fitTable } from '../columns.js';
 import { traceTable } from '../widgets.js';
 import { count, rel, bothTimes, full, splitType } from '../format.js';
 
@@ -60,21 +60,26 @@ export function render(root, ctx) {
   }
   // The two tables are built once, and a Live refresh gives them new rows, so a focused row
   // and a scrolled table survive it (ui.adoc#live-refresh).
-  const endpointsTable = table([
+  const endpointColumns = [
     { key: 'name', label: 'Endpoint', cls: 'wide', render: (x) => endpointCell(x.name, x.endpointId) },
     countColumn('count', 'Count'),
-  ], {
+  ];
+  const endpointsTable = fitTable(table(endpointColumns, {
     rowKey: (x) => x.name,
     empty: 'No endpoint recorded.',
+  }), endpointColumns);
+  const tracesTable = traceTable([], {
+    empty: 'No trace in this window.',
+    service: () => loaded && loaded.service,
+    wideMin: 200,
   });
-  const tracesTable = traceTable([], { empty: 'No trace in this window.' });
   const endpointsBody = h('div', endpointsTable);
   const tracesBody = h('div', tracesTable);
-  const half = h('div.grid-2',
+  const lists = h('div.grid-1-2',
     panel({ title: 'Endpoints' }, endpointsBody),
     panel({ title: 'Recent traces' }, tracesBody));
 
-  const layout = skeleton(root, () => [headPanel, statsRow, chart.node, stackPanel, half]);
+  const layout = skeleton(root, () => [headPanel, statsRow, chart.node, stackPanel, lists]);
 
   function paint({ win, data }) {
     const e = data.error || {};

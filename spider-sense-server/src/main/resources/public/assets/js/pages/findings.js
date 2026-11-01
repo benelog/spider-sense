@@ -10,6 +10,7 @@ import { codeFrames } from '../frames.js';
 import { copyButtons, cliLine } from '../copyas.js';
 import { pageLoader } from '../page.js';
 import { severityDot, kindChip, kindLabel, KINDS, findingTarget, queryTarget, schemaLines } from '../widgets.js';
+import { fitTable } from '../columns.js';
 
 /** The dot and the word, so the severity is not carried by colour alone. */
 export function severityMark(severity) {
@@ -199,11 +200,14 @@ function numberValue(key, value, kind) {
     if (key === 'breakdown') return breakdownLine(value);
     if (Array.isArray(value)) {
       if (!value.length) return h('span.muted', 'none');
-      return h('ul.f-list', value.slice(0, 5).map((item) => h('li',
-        h('span.f-list-name', item.endpoint || item.name || String(item)),
-        (item.calls != null || item.count != null)
-          ? h('span.f-list-count', count(item.calls != null ? item.calls : item.count))
-          : null)));
+      return h('ul.f-list', value.slice(0, 5).map((item) => {
+        const name = item.endpoint || item.name || String(item);
+        return h('li',
+          h('span.f-list-name', { title: name }, name),
+          (item.calls != null || item.count != null)
+            ? h('span.f-list-count', count(item.calls != null ? item.calls : item.count))
+            : null);
+      }));
     }
   }
   return textSpan(numberText(key, value, kind));
@@ -507,7 +511,7 @@ export function render(root, ctx) {
 
   function paint() {
     if (!node) {
-      node = table(columns, {
+      node = fitTable(table(columns, {
         rowKey: (f) => f.id,
         rowClass: (f) => (isSetAside(f) ? 'is-acked' : null),
         detail: (f) => evidence(f, loader.load, () => listWindow),
@@ -517,7 +521,7 @@ export function render(root, ctx) {
         empty: () => (rows.length
           ? ['No finding matches these filters. ', h('button.link-btn', { type: 'button', onclick: clearFilters }, 'Clear the filters')]
           : 'Nothing worth fixing ' + windowName() + '.'),
-      });
+      }), columns);
       // Below 720 px the stylesheet lays these same rows out as the Overview's (pages.adoc#findings).
       node.classList.add('f-table');
       fill(body, node);

@@ -17,7 +17,8 @@ import { dur, count, rate, pct, apdex, time, bothTimes, shortId, ifRequests } fr
  * The trace table of the Traces, Endpoint, Query, Error and Scatter pages. With `opts.match`,
  * `{ label, title }`, the rows are the slowest of a group and carry `matchMs`, the group's own
  * span they are ordered by: it is a column of its own before the trace's Duration, and the
- * bar is drawn on it (pages.adoc#endpoints).
+ * bar is drawn on it (pages.adoc#endpoints). On a page of one service `opts.service()` names it,
+ * and a row leaves its chip out. `opts.wideMin` is fitTable's.
  */
 export function traceTable(rows, opts = {}) {
   const match = opts.match || null;
@@ -25,40 +26,42 @@ export function traceTable(rows, opts = {}) {
   const durationScale = { max: 0 };
   const rescale = (nextRows) => { durationScale.max = nextRows.reduce((m, r) => Math.max(m, r[scaled] || 0), 0); };
   rescale(rows);
+  const otherServices = (r) => (r.services || []).filter((s) => !opts.service || s !== opts.service());
   const columns = [
-    { key: 'start', label: 'Time', sortable: false, width: '88px', render: (r) => h('span.mono', { title: bothTimes(r.start) }, time(r.start)) },
+    // Wide enough for the longest time, `Oct 12 14:03:22`.
+    { key: 'start', label: 'Time', sortable: false, width: '116px', render: (r) => h('span.mono', { title: bothTimes(r.start) }, time(r.start)) },
     {
       key: 'rootName', label: 'Root', sortable: false, cls: 'wide',
       render: (r) => {
         // The name alone is all a trace recorded before `rootSummary` carries.
         const name = r.rootSummary || r.rootName;
-        const services = r.services || [];
+        const services = otherServices(r);
         return h('div.trace-root',
           h('b.cell-ellipsis', { title: name }, name),
-          h('div.row', { style: { gap: '4px' } },
+          services.length ? h('div.row', { style: { gap: '4px' } },
             services.slice(0, 3).map((s) => serviceChip(s)),
-            services.length > 3 ? h('span.muted', '+' + (services.length - 3)) : null));
+            services.length > 3 ? h('span.muted', '+' + (services.length - 3)) : null) : null);
       },
     },
     match ? {
-      key: 'matchMs', label: match.label, align: 'right', sortable: false, width: '110px',
+      key: 'matchMs', label: match.label, align: 'right', sortable: false, width: '96px',
       render: (r) => h('div.duration-cell', { title: match.title },
         h('span', dur(r.matchMs)),
         durationBar(r.matchMs, durationScale.max, null)),
     } : null,
     {
-      key: 'durationMs', label: 'Duration', align: 'right', sortable: false, width: match ? '80px' : '110px',
+      key: 'durationMs', label: 'Duration', align: 'right', sortable: false, width: match ? '72px' : '96px',
       render: (r) => (match
         ? h('span', { class: r.error ? 'bad' : r.slow ? 'warned' : '', title: 'The whole trace' }, dur(r.durationMs))
         : h('div.duration-cell',
           h('span', { class: r.error ? 'bad' : r.slow ? 'warned' : '' }, dur(r.durationMs)),
           durationBar(r.durationMs, durationScale.max, r.error ? 'err' : r.slow ? 'slow' : null))),
     },
-    { key: 'spanCount', label: 'Spans', align: 'right', sortable: false, width: '58px', render: (r) => count(r.spanCount) },
-    { key: 'dbCount', label: 'DB', align: 'right', sortable: false, width: '48px', render: (r) => (r.dbCount ? count(r.dbCount) : h('span.muted', '-')) },
-    { key: 'httpStatus', label: 'Status', align: 'right', sortable: false, width: '58px', render: (r) => statusChip(r.httpStatus) },
+    { key: 'spanCount', label: 'Spans', align: 'right', sortable: false, width: '50px', render: (r) => count(r.spanCount) },
+    { key: 'dbCount', label: 'DB', align: 'right', sortable: false, width: '40px', render: (r) => (r.dbCount ? count(r.dbCount) : h('span.muted', '-')) },
+    { key: 'httpStatus', label: 'Status', align: 'right', sortable: false, width: '52px', render: (r) => statusChip(r.httpStatus) },
     {
-      key: 'marks', label: '', sortable: false, width: '58px',
+      key: 'marks', label: '', sortable: false, width: '54px',
       render: (r) => h('span.row', { style: { gap: '4px' } },
         r.error ? h('span.marker.err', { title: 'Error' }, icon('bolt')) : null,
         r.slow ? h('span.marker.slow', { title: 'Slow request' }, icon('turtle')) : null),
@@ -74,8 +77,9 @@ export function traceTable(rows, opts = {}) {
     empty: opts.empty || 'No trace matches this window and filter.',
   };
   // The Root column takes what the others leave, since a summary with a URL needs it beside its
-  // chips, and keeps the 320 px a wide column has in a table that does not fit.
-  const node = fitTable(table(columns, { rows, ...rowOpts }), columns, 320);
+  // chips, and keeps the 320 px a wide column has in a table that does not fit, or the `wideMin`
+  // of a narrower panel.
+  const node = fitTable(table(columns, { rows, ...rowOpts }), columns, opts.wideMin ?? 320);
   /** Replace the rows in place: scroll position and the sort header survive. */
   const setRows = node.setRows;
   node.setRows = (nextRows) => { rescale(nextRows); return setRows(nextRows); };

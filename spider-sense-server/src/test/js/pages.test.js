@@ -236,6 +236,53 @@ test('the query page\'s callers and the error page\'s endpoints link to the endp
   }
 });
 
+/** What a table has at a 1280 px window under a 15 px page scrollbar, by the grid its panel sits in. */
+function roomAt1280(wrap) {
+  let child = wrap;
+  for (let n = wrap.parentNode; n; child = n, n = n.parentNode) {
+    if (!n.classList) continue;
+    if (n.classList.contains('grid-2')) return 496;
+    if (n.classList.contains('grid-1-2')) return n.children[0] === child ? 330 : 661;
+  }
+  return 1007;
+}
+
+test('every table of a page fits its panel at 1280 px under a page scrollbar (ui.adoc#narrow-screens)', async () => {
+  const tabs = ['slowest', 'recent', 'queries', 'errors'];
+  const visits = [
+    ['services'], ['service', { name: ids.service }], ['query', { id: ids.query }], ['errors'], ['error', { id: ids.error }],
+    ['queries'], ['logs'], ['traces'], ['findings'], ['compare'],
+    ...tabs.map((tab) => ['endpoint', { id: ids.endpoint }, tab]),
+  ];
+  for (const [name, params, tab] of visits) {
+    if (tab) router.replace('/endpoints/' + ids.endpoint, { tab });
+    const { root, instance } = await visit(name, params || {});
+    const wraps = root.querySelectorAll('.table-wrap');
+    assert.ok(wraps.length || name === 'compare', name + ' has a table, and Compare has one once two windows are chosen');
+    for (const wrap of wraps) {
+      const label = name + ' ' + (tab || '') + ' ' + wrap.querySelector('thead').textContent;
+      assert.ok(wrap.classList.contains('table-fit'), label + ' is a fit table');
+      const needs = parseFloat(wrap.querySelector('table').style.minWidth);
+      assert.ok(needs <= roomAt1280(wrap), label + ' needs ' + needs + ' and has ' + roomAt1280(wrap));
+    }
+    instance.destroy();
+    if (tab) router.replace('/', {});
+  }
+});
+
+test('a page of one service shows no chip of it (ui.adoc#narrow-screens)', async () => {
+  const service = (await api.query(ids.query)).query.service;
+  const { root, instance } = await visit('query', { id: ids.query });
+  const heads = root.querySelectorAll('thead').map((t) => t.textContent);
+  assert.equal(heads.some((t) => t.includes('Service')), false, 'the callers have no Service column');
+  const rows = root.querySelectorAll('tbody tr').filter((tr) => tr.classList.contains('clickable'));
+  assert.ok(rows.length);
+  for (const row of rows) {
+    assert.equal(row.querySelectorAll('.chip-service').map((c) => c.textContent).includes(service), false, 'a trace row leaves the page\'s service out');
+  }
+  instance.destroy();
+});
+
 test('the Errors page names a type by its end, the full type in the title (pages.adoc#errors)', async () => {
   const { root, instance } = await visit('errors');
   const cells = root.querySelectorAll('tbody tr').map((row) => row.children[0].children[0]);

@@ -351,11 +351,14 @@ The Findings table is the exception that does not scroll: below 720 px its rows 
 Below 720 px the sidebar sits behind a menu button at the top left, and the top bar and the recording's note start to the right of it; the top bar drops the editor select, and its other selects narrow before anything leaves the page.
 Below 420 px the waterfall's name column narrows, so the timeline still fits.
 
-The Queries, Traces, Logs, Errors and Compare tables fit the page at 1280 px and wider, so every column is on screen without scrolling.
-Their columns have fixed widths, and the wide column takes the rest: a statement, a trace's root, an error message or an endpoint is cut with an ellipsis, the whole of it in the title, and a log body wraps.
-No other cell widens the table: its text is cut the same way.
+Every table fits its panel at 1280 px and wider, under a 15 px page scrollbar too, so every column is on screen without scrolling.
+Its columns have fixed widths, and the wide column takes the rest: a statement, an error message, a trace's root or an endpoint is cut with an ellipsis, the whole of it in the title, and a log body wraps.
+No other cell widens the table: its text and its chips are cut the same way.
 Every such cut stops before a surrogate pair it would split, such as an emoji, as the store's cuts do.
-Below 200 px for the wide column the table scrolls instead, or below 320 px in a trace table, whose column holds the service chips too.
+Below 200 px for the wide column the table scrolls instead, or below 160 px in *Top errors* and *Slowest calls*.
+A trace table holds the service chips in that column too, so it scrolls below 320 px, except in the narrower panels of *Slowest calls* and of the error page's *Recent traces*, which stay at 160 px and 200 px.
+The endpoint, query and error pages each name their one service in the header, so a table there has no Service column.
+A trace row on them gives chips only for the other services in the trace.
 A table that scrolls sideways fades at the edge there is more of, and the fade goes once that edge is reached.
 
 [#accessibility]

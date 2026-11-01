@@ -51,7 +51,7 @@ test('a trace row reads the root span\'s summary, one line with its chips and it
   assert.deepEqual(markers, ['Error', 'Slow request']);
   assert.ok(node.querySelector('tbody tr').classList.contains('is-error'));
   assert.ok(node.classList.contains('table-fit'), 'the column takes what the others leave');
-  assert.equal(node.querySelector('table').style.minWidth, 420 + 320 + 'px', 'and keeps 320 px of it');
+  assert.equal(node.querySelector('table').style.minWidth, 408 + 320 + 'px', 'and keeps 320 px of it');
 });
 
 test('a trace recorded before rootSummary reads its root name, as it did', () => {
@@ -72,4 +72,15 @@ test('the slowest of a group show the span they are ordered by, with the bar on 
   assert.ok(parseFloat(bars[1]) < 10, bars[1]);
   const plain = traceTable([row('a', 900, 850)]);
   assert.ok(!plain.querySelectorAll('th').some((th) => th.textContent === 'Query'));
+});
+
+test('a trace row on a page of one service leaves its chip out and keeps the others (ui.adoc#narrow-screens)', () => {
+  const row = (traceId, services) => ({ traceId, start: 1_700_000_000_000, rootName: 'GET /report', services, durationMs: 10, spanCount: 2 });
+  const chipsOf = (node) => node.querySelectorAll('tbody tr').map((tr) => tr.querySelectorAll('.chip-service').map((c) => c.textContent));
+  const rows = [row('a', ['orders']), row('b', ['orders', 'books']), row('c', ['books', 'orders', 'pay', 'mail', 'ship'])];
+  assert.deepEqual(chipsOf(traceTable(rows, { service: () => 'orders' })), [[], ['books'], ['books', 'pay', 'mail']]);
+  assert.deepEqual(chipsOf(traceTable(rows)), [['orders'], ['orders', 'books'], ['books', 'orders', 'pay']]);
+  const node = traceTable(rows, { service: () => 'orders' });
+  assert.ok(!node.querySelectorAll('tbody tr')[0].querySelector('td.wide .row'), 'a row with no other service has no empty line of chips');
+  assert.equal(node.querySelectorAll('tbody tr')[2].textContent.includes('+1'), true, 'the count past three leaves the page\'s service out too');
 });

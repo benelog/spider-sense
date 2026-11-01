@@ -10,33 +10,32 @@ import {
 import { pageLoader, skeleton } from '../page.js';
 import { histogramBars, apdexCell } from '../buckets.js';
 import { statTiles, redCharts } from '../widgets.js';
-import { statementColumn, errorTypeColumn, messageColumn, seenColumn, durationColumn, countColumn } from '../columns.js';
+import { statementColumn, errorTypeColumn, messageColumn, seenColumn, durationColumn, countColumn, fitTable } from '../columns.js';
 import { count, rate, rel, bothTimes } from '../format.js';
 
 /** The endpoints table. */
 function endpointTable(rows, sortState, onSort) {
   const columns = [
-    { key: 'method', label: 'Method', width: '68px', render: (e) => methodChip(e.method) || h('span.muted', '-') },
+    { key: 'method', label: 'Method', width: '70px', render: (e) => methodChip(e.method) || h('span.muted', '-') },
     { key: 'route', label: 'Endpoint', cls: 'wide', render: (e) => h('span.cell-ellipsis', { title: e.name }, e.route || e.name) },
-    countColumn('calls', 'Calls'),
-    { key: 'rps', label: 'rps', align: 'right', width: '62px', render: (e) => rate(e.rps || 0) },
-    { key: 'apdex', label: 'Apdex', align: 'right', width: '66px', render: (e) => apdexCell(e.apdex) },
-    durationColumn('avgMs', 'avg'),
-    durationColumn('p50Ms', 'p50'),
-    durationColumn('p95Ms', 'p95'),
-    durationColumn('p99Ms', 'p99'),
-    durationColumn('maxMs', 'max'),
-    { key: 'errors', label: 'Errors', align: 'right', width: '66px', render: (e) => (e.errors ? h('span.bad', count(e.errors)) : h('span.muted', '0')) },
-    { key: 'statusCodes', label: 'Status', sortable: false, width: '80px', render: (e) => statusBar(e.statusCodes) },
-    durationColumn('totalMs', 'Total time', '92px'),
+    countColumn('calls', 'Calls', '60px'),
+    { key: 'rps', label: 'rps', align: 'right', width: '54px', render: (e) => rate(e.rps || 0) },
+    { key: 'apdex', label: 'Apdex', align: 'right', width: '60px', render: (e) => apdexCell(e.apdex) },
+    durationColumn('avgMs', 'avg', '64px'),
+    durationColumn('p50Ms', 'p50', '64px'),
+    durationColumn('p95Ms', 'p95', '64px'),
+    durationColumn('p99Ms', 'p99', '64px'),
+    durationColumn('maxMs', 'max', '64px'),
+    { key: 'errors', label: 'Errors', align: 'right', width: '58px', render: (e) => (e.errors ? h('span.bad', count(e.errors)) : h('span.muted', '0')) },
+    { key: 'statusCodes', label: 'Status', sortable: false, width: '82px', render: (e) => statusBar(e.statusCodes) },
+    durationColumn('totalMs', 'Total time', '86px'),
   ];
   const opts = {
     rowKey: (e) => e.endpointId,
     onRowClick: (e) => router.openDetail('endpoints', e.endpointId),
     empty: 'No endpoint in this window.',
   };
-  const node = table(columns, { ...opts, rows, sort: sortState, onSort });
-  return node;
+  return fitTable(table(columns, { ...opts, rows, sort: sortState, onSort }), columns);
 }
 
 export function render(root, ctx) {
@@ -106,42 +105,45 @@ export function render(root, ctx) {
 
   // The three tables under the endpoints are built once, and a Live refresh gives them new
   // rows, so a focused row and a scrolled table survive it (ui.adoc#live-refresh).
-  const queriesTable = table([
+  const queryColumns = [
     statementColumn(140),
-    countColumn('calls', 'Calls', '62px'),
-    durationColumn('avgMs', 'avg', '72px'),
-    durationColumn('p95Ms', 'p95', '72px'),
-    durationColumn('totalMs', 'Total', '80px'),
-  ], {
+    countColumn('calls', 'Calls', '58px'),
+    durationColumn('avgMs', 'avg', '66px'),
+    durationColumn('p95Ms', 'p95', '66px'),
+    durationColumn('totalMs', 'Total', '74px'),
+  ];
+  const queriesTable = fitTable(table(queryColumns, {
     rowKey: (q) => q.queryId,
     onRowClick: (q) => router.openDetail('queries', q.queryId),
     empty: 'No database call in this window.',
-  });
+  }), queryColumns);
   fill(queriesBody, queriesTable);
 
-  const errorsTable = table([
-    errorTypeColumn({ short: true }),
+  const errorColumns = [
+    errorTypeColumn({ short: true, width: '204px' }),
     messageColumn(90),
-    { key: 'count', label: 'Count', align: 'right', width: '62px', render: (e) => h('span.bad', count(e.count)) },
-    seenColumn('lastSeen', 'Last seen', '86px'),
-  ], {
+    { key: 'count', label: 'Count', align: 'right', width: '48px', render: (e) => h('span.bad', count(e.count)) },
+    seenColumn('lastSeen', 'Last seen', '80px'),
+  ];
+  const errorsTable = fitTable(table(errorColumns, {
     rowKey: (e) => e.errorId,
     onRowClick: (e) => router.openDetail('errors', e.errorId),
     empty: 'No error in this window.',
-  });
+  }), errorColumns, 160);
   fill(errorsBody, errorsTable);
 
-  const depsTable = table([
-    { key: 'kind', label: 'Kind', sortable: false, width: '80px', render: (d) => h('span.row', { style: { gap: '6px' } }, icon(categoryIcon(d.kind)), d.kind) },
+  const depColumns = [
+    { key: 'kind', label: 'Kind', sortable: false, width: '96px', render: (d) => h('span.row', { style: { gap: '6px' } }, icon(categoryIcon(d.kind)), d.kind) },
     { key: 'target', label: 'Target', sortable: false, cls: 'wide', render: (d) => h('span.cell-ellipsis.mono', { title: d.target }, d.target) },
     countColumn('calls', 'Calls'),
     { key: 'errors', label: 'Errors', align: 'right', width: '66px', render: (d) => (d.errors ? h('span.bad', count(d.errors)) : h('span.muted', '0')) },
     durationColumn('avgMs', 'avg'),
     durationColumn('p95Ms', 'p95'),
-  ], {
+  ];
+  const depsTable = fitTable(table(depColumns, {
     rowKey: (d) => d.kind + '|' + d.target,
     empty: 'This service called nothing else in this window.',
-  });
+  }), depColumns);
   fill(depsBody, depsTable);
 
   function paintResource(resource) {

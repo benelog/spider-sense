@@ -10,7 +10,7 @@ import { pageLoader, skeleton } from '../page.js';
 import { formatSql } from '../sql.js';
 import { stackTrace, foldedStack, appFrames, codeFrames } from '../frames.js';
 import { detailOf } from './logs.js';
-import { loggerColumn } from '../columns.js';
+import { loggerColumn, fitTable } from '../columns.js';
 import { dur, counted, timeMs, bothTimes, offset, full } from '../format.js';
 import {
   startMsOf, traceStartMs, spanTree, flattenTree, selfTimes, profileRows, hotSpanIds,
@@ -244,7 +244,7 @@ export function render(root, ctx) {
     const failed = (r) => members(r).some((s) => s.error);
     // Slow as the server stored it, as the waterfall's ring, the fold and the CLI's `[slow]` read it.
     const slow = (r) => members(r).some((s) => s.slow);
-    fill(bodyBox, table([
+    const columns = [
       { key: 'index', label: '#', align: 'right', sortable: false, width: '58px', render: (r) => h('span.muted.mono', r.run ? r.index + '–' + r.lastIndex : String(r.index)) },
       { key: 'start', label: 'Start', align: 'right', width: '84px', render: (r) => h('span.mono', offset(r.startOffset)) },
       { key: 'gap', label: 'Gap', align: 'right', sortable: false, width: '76px', render: (r) => (chronological && r.gap > 0.5 ? h('span.mono.muted', dur(r.gap)) : h('span.muted', '-')) },
@@ -270,7 +270,8 @@ export function render(root, ctx) {
             slow(r) ? h('span.marker.slow', { title: 'Slow' }, icon('turtle')) : null)),
       },
       { key: 'service', label: 'Service', sortable: false, width: '150px', render: (r) => serviceChip(r.span.service) },
-    ], {
+    ];
+    fill(bodyBox, fitTable(table(columns, {
       rows,
       sort: sortState,
       onSort,
@@ -279,7 +280,7 @@ export function render(root, ctx) {
       // A run's row opens and folds it in place; a span's opens the span.
       onRowClick: (r) => (r.run ? flip(expandedRuns, r.run.key) : openSpan(r.span)),
       empty: 'This trace has no span.',
-    }));
+    }), columns));
   }
 
   function paintBody() {
@@ -379,12 +380,13 @@ export function render(root, ctx) {
     const to = router.link('/logs', { service: '', range: rangeHolding(t0), traceId: data.traceId || traceId });
     logsLink.href = to.href;
     logsLink.dataset.carry = to.dataset.carry;
-    fill(logsBox, table([
+    const columns = [
       { key: 'offset', label: 'Offset', align: 'right', sortable: false, width: '80px', render: (l) => h('span.mono.muted', offset(l.at - t0)) },
       { key: 'severity', label: 'Level', sortable: false, width: '68px', render: (l) => severityChip(l.severity) },
       loggerColumn('180px', 24),
       { key: 'body', label: 'Message', sortable: false, cls: 'wide', render: (l) => h('span.log-body', l.body) },
-    ], {
+    ];
+    fill(logsBox, fitTable(table(columns, {
       rows: logs,
       rowKey: (l) => l.id,
       // A row opens to its attributes and the exception it carries, as on the Logs page.
@@ -392,7 +394,7 @@ export function render(root, ctx) {
       detailClass: 'log-detail',
       expanded: openLogs,
       empty: 'No log carries this trace id.',
-    }));
+    }), columns));
   }
 
   /** What a late export changes: the spans, the extent, the services and the logs. */

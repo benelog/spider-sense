@@ -6,7 +6,7 @@ import { h, fill, panel, table, chip, methodChip, statusBar, tabs, spinner, serv
 import { pageLoader, skeleton } from '../page.js';
 import { histogramBars, apdexCell } from '../buckets.js';
 import { traceTable, redCharts } from '../widgets.js';
-import { statementColumn, errorTypeColumn, messageColumn, seenColumn, durationColumn, countColumn } from '../columns.js';
+import { statementColumn, errorTypeColumn, messageColumn, seenColumn, durationColumn, countColumn, fitTable } from '../columns.js';
 import { dur, count, rate } from '../format.js';
 
 export function render(root, ctx) {
@@ -63,39 +63,43 @@ export function render(root, ctx) {
   function tableOf(tab) {
     if (tables[tab]) return tables[tab];
     const rows = TAB_ROWS[tab]();
+    const service = () => (data.endpoint || {}).service;
     if (tab === 'slowest') {
       tables[tab] = traceTable(rows, {
         empty: 'No trace in this window.',
         match: { label: 'Request', title: "This endpoint's slowest request in the trace, which the rows are ordered by" },
+        service,
       });
     } else if (tab === 'recent') {
-      tables[tab] = traceTable(rows, { empty: 'No trace in this window.' });
+      tables[tab] = traceTable(rows, { empty: 'No trace in this window.', service });
     } else if (tab === 'queries') {
-      tables[tab] = table([
+      const columns = [
         statementColumn(160),
-        { key: 'system', label: 'System', width: '70px', render: (q) => (q.system ? chip(q.system) : h('span.muted', '-')) },
+        { key: 'system', label: 'System', width: '92px', render: (q) => (q.system ? chip(q.system) : h('span.muted', '-')) },
         countColumn('calls', 'Calls', '66px'),
         durationColumn('avgMs', 'avg'),
         durationColumn('p95Ms', 'p95'),
         durationColumn('totalMs', 'Total', '82px'),
-      ], {
+      ];
+      tables[tab] = fitTable(table(columns, {
         rowKey: (q) => q.queryId,
         onRowClick: (q) => router.openDetail('queries', q.queryId),
         empty: 'This endpoint made no database call in this window.',
         rows,
-      });
+      }), columns);
     } else {
-      tables[tab] = table([
-        errorTypeColumn(),
+      const columns = [
+        errorTypeColumn({ short: true, width: '222px' }),
         messageColumn(100),
         { key: 'count', label: 'Count', align: 'right', width: '66px', render: (e) => h('span.bad', count(e.count)) },
         seenColumn('lastSeen', 'Last seen', '90px'),
-      ], {
+      ];
+      tables[tab] = fitTable(table(columns, {
         rowKey: (e) => e.errorId,
         onRowClick: (e) => router.openDetail('errors', e.errorId),
         empty: 'No error in this window.',
         rows,
-      });
+      }), columns);
     }
     return tables[tab];
   }

@@ -472,6 +472,7 @@ A row click opens the statement.
 [#query]
 `+#/queries/{queryId}+` is one statement: the full text pretty-printed, marked the same way when the store may have cut it, the schema block under it as <<findings-schema-block,the Findings page renders it>>, a *Code* list of where the statement is issued, the <<copy-as-markdown,*Copy as Markdown* and *Copy CLI line*>> pair over `+GET /api/queries/{queryId}+` and the `queries` command, the stat tiles, a chart of calls and p95, the callers as endpoints with their counts, and *Slowest calls*.
 *Slowest calls* lists the traces of the statement's 20 slowest calls, slowest first by the call, with a *Query* column before *Duration* that gives the call's own duration, `matchMs`, and carries the bar, as the endpoint page's *Slowest requests* does.
+The callers take a third of the width and *Slowest calls* two thirds, the width a trace table needs to keep its columns at 1280 px.
 A caller whose endpoint has a page of its own (`endpointId`, xref:api.adoc#callers[Callers and error endpoints]) is a link to that page; `(no endpoint)` stays plain text.
 The *Code* list is the `code` of `+GET /api/queries/{queryId}+`, the application frames a `slow-query` finding on the statement would carry, as <<code-frames,code frames>>; it is left out when there are none.
 
@@ -487,6 +488,7 @@ A row click opens the error.
 `+#/errors/{errorId}+` gives the header with the <<copy-as-markdown,*Copy as Markdown* and *Copy CLI line*>> pair over `+GET /api/errors/{errorId}+` and the `errors` command, a chart of the count, the sample's exception chain, the endpoints, and the recent traces.
 The header reads the type and the message, or the group's `target` when it has no message (xref:api.adoc#error-group[ErrorGroup]).
 The endpoints link to their pages as the query page's callers do.
+They take a third of the width and the recent traces two thirds, as on the query page.
 
 The chain is the `chain` of `+GET /api/errors/{errorId}+`, one section per cause, innermost first.
 The root cause is headed *Root cause*, then each exception wrapping it is headed *Wrapped by*, out to the outer one.
