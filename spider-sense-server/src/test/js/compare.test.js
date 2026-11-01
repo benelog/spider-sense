@@ -53,7 +53,8 @@ const server = { marks: [], totals: null, asked: [], windows: null, rows: {} };
 function answer(url) {
   if (url.pathname === '/api/marks') return { marks: server.marks };
   if (url.pathname === '/api/compare') {
-    server.asked.push({ before: url.searchParams.get('before'), after: url.searchParams.get('after') });
+    const service = url.searchParams.get('service');
+    server.asked.push({ before: url.searchParams.get('before'), after: url.searchParams.get('after'), ...(service ? { service } : {}) });
     const windows = server.windows || { before: { from: 1000, to: 1999 }, after: { from: 2000, to: 2999 } };
     return { ...windows, totals: server.totals, endpoints: [], queries: [], errors: [], ...server.rows };
   }
@@ -159,6 +160,105 @@ test('an explicit before and after are never overridden', async () => {
   const { root, instance } = await openWithMarks(marks, { query: { before: 'oldest', after: 'old' } });
   assert.deepEqual(chosen(root), { before: 'oldest', after: 'old' });
   assert.deepEqual(server.asked, [{ before: 'oldest', after: 'old' }]);
+  instance.destroy();
+});
+
+// --- the traffic a pair compares (pages.adoc#compare) ------------------------------------
+
+const windowsLine = (root) => root.querySelector('.cmp-windows').textContent;
+const hashQuery = async () => (await import(JS + 'router.js')).currentRoute().query;
+const twoRuns = [start(9000, 'orders'), start(8000, 'bookstore'), start(7000, 'orders')];
+
+test('a default pair of one service\'s start marks compares that service, and the line says so', async () => {
+  const { root, instance } = await openWithMarks(twoRuns);
+  assert.deepEqual(server.asked, [{ before: '7000', after: '9000', service: 'orders' }]);
+  assert.match(windowsLine(root), /^Traffic of orders · Before /);
+  instance.destroy();
+});
+
+test('the URL keeps the pair\'s service without naming the top bar\'s, so a Live tick and a reload compare the same traffic', async () => {
+  const { instance } = await openWithMarks(twoRuns);
+  const query = await hashQuery();
+  assert.deepEqual([query.before, query.after, query.scope, query.service], ['7000', '9000', 'orders', undefined]);
+  instance.refresh();
+  await settle();
+  assert.deepEqual(server.asked[1], { before: '7000', after: '9000', service: 'orders' }, 'the tick');
+  instance.destroy();
+  const reloaded = await openWithMarks(twoRuns, { query });
+  assert.deepEqual(server.asked, [{ before: '7000', after: '9000', service: 'orders' }], 'the reload');
+  assert.match(windowsLine(reloaded.root), /^Traffic of orders · /);
+  reloaded.instance.destroy();
+});
+
+test('an explicit before and after compare what the top bar names, even when they are the default pair', async () => {
+  const { root, instance } = await openWithMarks(twoRuns, { query: { before: '7000', after: '9000' } });
+  assert.deepEqual(server.asked, [{ before: '7000', after: '9000' }]);
+  assert.doesNotMatch(windowsLine(root), /Traffic/);
+  assert.equal((await hashQuery()).scope, undefined);
+  instance.destroy();
+});
+
+test('a URL that names one window leaves the page no pair of one service\'s to speak for', async () => {
+  const { instance } = await openWithMarks(twoRuns, { query: { before: '7000' } });
+  assert.deepEqual(server.asked, [{ before: '7000', after: '9000' }]);
+  assert.equal((await hashQuery()).scope, undefined);
+  instance.destroy();
+});
+
+test('a top bar that names a service is the traffic, and the line has nothing to add', async () => {
+  const { root, instance } = await openWithMarks(twoRuns.concat(start(6000, 'bookstore')), { service: 'bookstore' });
+  assert.deepEqual(server.asked, [{ before: '6000', after: '8000', service: 'bookstore' }]);
+  assert.doesNotMatch(windowsLine(root), /Traffic/);
+  assert.equal((await hashQuery()).scope, undefined);
+  instance.destroy();
+});
+
+test('a service chosen in the top bar wins over the URL\'s pair', async () => {
+  const { instance } = await openWithMarks(twoRuns, { service: 'bookstore', query: { before: '7000', after: '9000', scope: 'orders' } });
+  assert.deepEqual(server.asked, [{ before: '7000', after: '9000', service: 'bookstore' }]);
+  instance.destroy();
+});
+
+test('a pair somebody made compares what the top bar names', async () => {
+  const { root, instance } = await openWithMarks([made(9000, 'second', 'orders'), made(8000, 'first', 'orders')]);
+  assert.deepEqual(server.asked, [{ before: 'first', after: 'second' }]);
+  assert.doesNotMatch(windowsLine(root), /Traffic/);
+  instance.destroy();
+});
+
+test('choosing another mark is an explicit choice, so the pair\'s service goes with the default', async () => {
+  const { root, instance } = await openWithMarks([...twoRuns, start(6000, 'orders')]);
+  const [before] = root.querySelectorAll('select');
+  before.value = '6000';
+  before.dispatch('change');
+  await settle();
+  assert.deepEqual(server.asked.at(-1), { before: '6000', after: '9000' });
+  assert.equal((await hashQuery()).scope, undefined);
+  assert.doesNotMatch(windowsLine(root), /Traffic/);
+  instance.destroy();
+});
+
+test('the Compare button and the Until select leave the pair as it is, and its service with it', async () => {
+  const { root, instance } = await openWithMarks(twoRuns);
+  root.querySelector('.btn-primary').click();
+  await settle();
+  assert.deepEqual(server.asked.at(-1), { before: '7000', after: '9000', service: 'orders' });
+  const until = root.querySelectorAll('select')[2];
+  until.value = '8000';
+  until.dispatch('change');
+  await settle();
+  assert.deepEqual(server.asked.at(-1), { before: '7000', after: '9000', service: 'orders' });
+  assert.equal((await hashQuery()).scope, 'orders');
+  instance.destroy();
+});
+
+test('a row\'s link opens the page of that row, and leaves the pair\'s service behind', async () => {
+  const row = { endpointId: 'e1', service: 'orders', name: 'GET /orders', verdict: 'same', before: null, after: null };
+  server.rows = { endpoints: [row] };
+  const { root, instance } = await openWithMarks(twoRuns);
+  server.rows = {};
+  root.querySelector('tbody tr').click();
+  assert.equal(location.hash, '#/endpoints/e1');
   instance.destroy();
 });
 

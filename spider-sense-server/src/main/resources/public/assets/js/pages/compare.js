@@ -115,14 +115,16 @@ function markOptions(marks) {
  * The pair the page takes when the URL names no window (pages.adoc#compare), from `options`
  * newest first: the two newest marks somebody made, or else the two newest `start` marks of one
  * service, its previous run and this one. Services that started together make no such pair.
+ * `scope` is the service of a pair of `start` marks: a restart says nothing of the others' traffic.
  */
 function defaultPair(options, service) {
   const isStart = (o) => o.mark.name === 'start';
   const made = options.filter((o) => !isStart(o));
+  if (made.length >= 2) return { before: made[1].value, after: made[0].value, scope: '' };
   const named = options.find((o) => o.mark.service);
   const owner = service || (named ? named.mark.service : null);
-  const [after, before] = made.length >= 2 ? made : options.filter((o) => isStart(o) && o.mark.service === owner);
-  return before ? { before: before.value, after: after.value } : { before: '', after: '' };
+  const [after, before] = options.filter((o) => isStart(o) && o.mark.service === owner);
+  return before ? { before: before.value, after: after.value, scope: owner } : { before: '', after: '', scope: '' };
 }
 
 export function render(root, ctx) {
@@ -150,10 +152,14 @@ export function render(root, ctx) {
   root.appendChild(page);
 
   function apply() {
+    const q = ctx.query();
+    const samePair = beforeSelect.value === q.before && afterSelect.value === q.after;
     router.setQuery({
       before: beforeSelect.value,
       after: afterSelect.value,
       until: untilSelect.value,
+      // Another mark is a choice of the windows, and the traffic is the top bar's again.
+      scope: samePair ? q.scope : '',
     }, { defaults: { until: 'now' } });
     load();
   }
@@ -174,6 +180,8 @@ export function render(root, ctx) {
     const before = q.before || pair.before;
     const after = q.after || pair.after;
     const until = q.until || 'now';
+    // The default pair's service, which the URL keeps with the pair; the top bar's goes first.
+    const scope = api.state.service ? '' : (q.before || q.after ? q.scope || '' : pair.scope);
     fillMarkSelect(beforeSelect, before, []);
     fillMarkSelect(afterSelect, after, []);
     fillMarkSelect(untilSelect, until, [['now', 'now']]);
@@ -182,10 +190,10 @@ export function render(root, ctx) {
     // the default pair is a choice like any other: it belongs in the URL
     if (hasBothMarks && (!q.before || !q.after)) {
       writingDefaultSelectors = true;
-      router.setQuery({ before, after, until }, { defaults: { until: 'now' } });
+      router.setQuery({ before, after, until, scope }, { defaults: { until: 'now' } });
       writingDefaultSelectors = false;
     }
-    return { before, after, until: until === 'now' ? '' : until, hasBothMarks };
+    return { before, after, until: until === 'now' ? '' : until, scope, hasBothMarks };
   }
 
   function needMarks() {
@@ -267,6 +275,7 @@ export function render(root, ctx) {
       compareTile(caption, from, to, format, few ? 'same' : verdictOf(kind, from, to), few ? TOO_FEW : null);
     windows.hidden = false;
     fill(windows,
+      chosen.scope ? 'Traffic of ' + chosen.scope + ' · ' : null,
       windowText('Before', data.before, before, false), ' · ',
       windowText('After', data.after, after, !chosen.until));
     tiles.hidden = false;
@@ -300,7 +309,7 @@ export function render(root, ctx) {
 
   // Newest wins: a slow answer to the selectors before the last change never paints over it.
   const loader = pageLoader({
-    fetch: (chosen) => api.compare({ before: chosen.before, after: chosen.after, until: chosen.until || undefined }),
+    fetch: (chosen) => api.compare({ before: chosen.before, after: chosen.after, until: chosen.until || undefined }, { service: chosen.scope || null }),
     paint: (res, chosen) => { data = res; paint(chosen); },
     body,
     retry: () => load(),

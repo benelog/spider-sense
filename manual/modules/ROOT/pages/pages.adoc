@@ -190,8 +190,13 @@ Failing that, it is the two newest `start` marks of one service, its previous ru
 Two `start` marks of different services are never a pair, because services that start together say nothing about a change.
 Failing that, the page says two marks are needed, adds that two can be chosen from the lists when they hold two, makes the xref:ui.adoc#top-bar[Mark] button's dialog reachable from there, and shows the CLI's `mark before` line in a copyable block, naming the jar and the `--url` as <<copy-as-markdown,Copy CLI line>> does.
 
+A pair of `start` marks compares that service's traffic alone, because its restart says nothing about the others'.
+With no service in the top bar, the page asks with the service of the two marks, keeps it in the hash beside them as `scope=<service>`, and leaves the top bar as it is.
+A service in the top bar goes before `scope`, and a URL that names both windows and no `scope` compares what the top bar names, as does a pair chosen from the lists.
+
 A line under the bar prints both windows and their lengths, from the `before` and `after` of the answer, as in `Before 10:06:34–10:06:41 (7 s) · After 10:06:41–now (1 min 8 s)`.
 An After window that runs to `now` says so rather than the time of the last answer.
+A comparison narrowed by `scope` opens the line with whose traffic it is, as in `Traffic of spring-orders · Before 10:06:34–10:06:41 (7 s) · After 10:06:41–now (1 min 8 s)`.
 
 Four panels follow.
 
