@@ -407,12 +407,14 @@ export const CURSOR_GROUP = 'time-series';
  * A time series.
  * spec = {
  *   height, t: [msEpoch], short, window: { from, to },
- *   series: [{ label, values, color, type: 'bar'|'line'|'area', scale: 'y'|'ms'|'pct', width, fill, dash, stack, tipValues }],
+ *   series: [{ label, values, color, type: 'bar'|'line'|'area', scale: 'y'|'ms'|'pct', width, fill, dash, stack, tipValues, auto, legendValue }],
  *   axes: [{ scale, side, label, values }],
  *   legend: true
  * }
  * The tooltip gives a series' `values`, or its `tipValues` when what it draws is not what it counts,
  * as the requests without an error that a bar of requests stacks its errors on.
+ * `auto: false` leaves a line out of its scale's range, so it shows only when it falls inside the
+ * range the others set, and the legend gives its `legendValue` either way.
  * `window` is the x axis, chartWindow(t) by default, kept until the next `update` so a theme flip
  * redraws the same axis; the charts of a page that mix buckets and samples name one window.
  */
@@ -446,6 +448,7 @@ export function timeSeries(container, spec) {
       } else {
         series.push({
           label: s.label, scale, stroke: color, width: s.width || 2,
+          auto: s.auto !== false,
           dash: s.dash || null,
           fill: s.type === 'area' ? withAlpha(color, 0.12) : null,
           points: { show: false },
@@ -578,13 +581,13 @@ export function legend(items, opts = {}) {
 
 /**
  * The legend a spec's series imply: each series under its `legendLabel`, or its `label` when the
- * legend says no more than the tooltip; `legend: false` leaves one out, and `spec.legendExtra`
- * adds items after them. One declaration, so a colour or a name cannot differ between the two.
+ * legend says no more than the tooltip, with its `legendValue` if it has one; `legend: false`
+ * leaves one out, and `spec.legendExtra` adds items after them. One declaration, so a colour or a name cannot differ between the two.
  */
 export function legendItems(spec) {
   return (spec.series || [])
     .filter((s) => s.legend !== false)
-    .map((s) => ({ label: s.legendLabel || s.label, color: s.color }))
+    .map((s) => ({ label: s.legendLabel || s.label, color: s.color, ...(s.legendValue == null ? {} : { value: s.legendValue }) }))
     .concat(spec.legendExtra || []);
 }
 

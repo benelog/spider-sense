@@ -35,6 +35,17 @@ test('the legend lists the series under their legend label, leaving out the hidd
   ]);
 });
 
+test('the legend gives a series its value, and a line left out of the scale keeps its place in it', () => {
+  const spec = {
+    t: [Date.now() - 60000, Date.now()],
+    series: [{ label: 'used', values: [1, 2] }, { label: 'limit', legendValue: '7,896 MiB', values: [7896, 7896], auto: false, color: 'warn' }],
+  };
+  assert.deepEqual(legendItems(spec), [{ label: 'used', color: undefined }, { label: 'limit', color: 'warn', value: '7,896 MiB' }]);
+  const chart = timeSeries(document.createElement('div'), spec);
+  assert.deepEqual(chart.plot.opts.series.slice(1).map((s) => [s.label, s.auto]), [['used', true], ['limit', false]]);
+  chart.destroy();
+});
+
 test('the throughput legend follows its mode', () => {
   const series = { t: [1, 2], requests: [3, 4], errors: [0, 1], histogram: [[1, 1], [1, 1], [0, 1], [0, 0]], p95Ms: [5, 6] };
   assert.deepEqual(legendItems(throughputSpec(series, 'requests', { p95: true })).map((i) => i.label),

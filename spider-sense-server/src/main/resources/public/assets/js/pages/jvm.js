@@ -82,12 +82,19 @@ export function render(root, ctx) {
     // falls at the same place on every chart.
     axis = chartWindow((gc[0] || {}).t);
 
+    // The default limit is a quarter of the machine's memory: on the same scale it would flatten
+    // the rest, so `committed` sets the scale and the legend gives the limit (pages.adoc#jvm).
+    const limit = toMib(heap.limit);
+    const newestLimit = limit.filter((v) => v != null).pop();
     chartPanel('heap', 'Heap memory', {
       height: 170, t: heap.t || [],
       series: [
         { label: 'used', values: toMib(heap.used), color: 'accent', type: 'area', width: 2 },
         { label: 'committed', values: toMib(heap.committed), color: 'silk', type: 'line', width: 1.6 },
-        { label: 'limit', values: toMib(heap.limit), color: 'warn', type: 'line', width: 1.4, dash: [4, 3] },
+        {
+          label: 'limit', legendValue: newestLimit == null ? null : count(newestLimit) + ' MiB',
+          values: limit, color: 'warn', type: 'line', width: 1.4, dash: [4, 3], auto: false,
+        },
       ],
       axes: [{ scale: 'y', label: 'MiB' }],
     });

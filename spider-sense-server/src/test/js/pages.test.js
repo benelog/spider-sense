@@ -175,6 +175,17 @@ test('every chart of the JVM page runs over the axis of the GC buckets, whatever
   }
 });
 
+test('the Heap chart scales to committed and keeps the limit in its legend, with its value (pages.adoc#jvm)', async () => {
+  const jvm = await visit('jvm', {}, ids.service);
+  const heap = jvm.root.querySelectorAll('section.panel').find((p) => (p.querySelector('.panel-title') || {}).textContent === 'Heap memory');
+  const series = heap.querySelector('div.chart').children[0].plot.opts.series.slice(1);
+  assert.deepEqual(series.map((s) => [s.label, s.auto]).filter(([label]) => label !== 'used'), [['committed', true], ['limit', false]]);
+  const limit = heap.querySelectorAll('.legend-item').find((item) => item.textContent.startsWith('limit'));
+  assert.equal(limit.textContent, 'limit1,024 MiB', 'the mock\'s heap limit');
+  assert.equal(limit.querySelector('.legend-value').textContent, '1,024 MiB');
+  jvm.instance.destroy();
+});
+
 test('the JVM page draws every CPU point as a percentage, a sum above 1.0 too (pages.adoc#jvm)', async () => {
   const served = globalThis.fetch;
   const t = [Date.now() - 30000, Date.now() - 20000, Date.now() - 10000, Date.now()];
