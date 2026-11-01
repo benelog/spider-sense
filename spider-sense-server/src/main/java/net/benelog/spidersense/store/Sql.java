@@ -39,11 +39,33 @@ public final class Sql {
     }
 
     /** A checked {@link SQLException} the handlers have no useful answer to. */
-    public static final class SqlException extends RuntimeException {
+    public static class SqlException extends RuntimeException {
         public SqlException(String message, Throwable cause) {
             super(message, cause);
         }
     }
+
+    /**
+     * A read that ran past {@link #READ_TIMEOUT_SECONDS} and was cancelled: the answer is
+     * this sentence, which the API sends as a {@code 503} (storage.adoc#reads).
+     */
+    public static final class ReadTimeout extends SqlException {
+        public ReadTimeout(Throwable cause) {
+            super("The read took longer than " + READ_TIMEOUT_SECONDS
+                    + " seconds and was stopped. Try again, or ask over a shorter range.", cause);
+        }
+    }
+
+    /**
+     * How long one read may run. Every read of Spider Sense's own is bounded by its window
+     * and answers in seconds, so a statement still running after this is one nobody waits
+     * for any more, and cancelling it frees the thread, the page cache and the H2 version
+     * it was holding (storage.adoc#reads).
+     */
+    public static final int READ_TIMEOUT_SECONDS = 30;
+
+    /** H2's code for a statement its query timeout cancelled. */
+    private static final int STATEMENT_WAS_CANCELED = 57014;
 
     private static final System.Logger LOG = LazyLogger.of(Sql.class);
 
@@ -54,18 +76,13 @@ public final class Sql {
     }
 
     public <T> List<T> query(String sql, List<Object> params, RowMapper<T> mapper) {
-        return withConnection(connection -> {
-            try (PreparedStatement statement = connection.prepareStatement(sql)) {
-                bind(statement, params);
-                try (ResultSet rs = statement.executeQuery()) {
-                    List<T> rows = new ArrayList<>();
-                    while (rs.next()) {
-                        rows.add(mapper.map(rs));
-                    }
-                    return rows;
-                }
+        return read(sql, params, rs -> {
+            List<T> rows = new ArrayList<>();
+            while (rs.next()) {
+                rows.add(mapper.map(rs));
             }
-        }, sql);
+            return rows;
+        });
     }
 
     /**
@@ -74,16 +91,35 @@ public final class Sql {
      */
     public void forEach(String sql, List<Object> params, RowReader reader) {
         // Work always answers with something; there is nothing to answer with here.
-        Boolean unused = withConnection(connection -> {
-            try (PreparedStatement statement = connection.prepareStatement(sql)) {
-                bind(statement, params);
-                try (ResultSet rs = statement.executeQuery()) {
-                    while (rs.next()) {
-                        reader.read(rs);
-                    }
-                }
+        Boolean unused = read(sql, params, rs -> {
+            while (rs.next()) {
+                reader.read(rs);
             }
             return Boolean.TRUE;
+        });
+    }
+
+    /** What a read makes of its result set. */
+    private interface ResultWork<T> {
+        T apply(ResultSet rs) throws SQLException;
+    }
+
+    /**
+     * One read under {@link #READ_TIMEOUT_SECONDS}. H2 keeps the timeout on the session,
+     * not the statement, and the pooled connection goes on to the writer and the sweeper,
+     * whose statements have no bound, so it is set before the read and taken off after.
+     */
+    private <T> T read(String sql, List<Object> params, ResultWork<T> work) {
+        return withConnection(connection -> {
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                bind(statement, params);
+                statement.setQueryTimeout(READ_TIMEOUT_SECONDS);
+                try (ResultSet rs = statement.executeQuery()) {
+                    return work.apply(rs);
+                } finally {
+                    statement.setQueryTimeout(0);
+                }
+            }
         }, sql);
     }
 
@@ -125,6 +161,11 @@ public final class Sql {
         try (Connection connection = dataSource.getConnection()) {
             return work.apply(connection);
         } catch (SQLException e) {
+            if (e.getErrorCode() == STATEMENT_WAS_CANCELED) {
+                LOG.log(System.Logger.Level.WARNING, "A read ran past " + READ_TIMEOUT_SECONDS
+                        + " seconds and was stopped: " + description);
+                throw new ReadTimeout(e);
+            }
             throw new SqlException("SQL failed: " + description, e);
         }
     }

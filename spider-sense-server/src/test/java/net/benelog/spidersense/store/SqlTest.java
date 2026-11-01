@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.AfterEach;
@@ -31,6 +32,29 @@ class SqlTest {
         try (Statement statement = connection.createStatement()) {
             return statement.executeUpdate("INSERT INTO mark (at_ms, name) VALUES (1, 'before')");
         }
+    }
+
+    /** The timeout H2 keeps on the session is on while a read runs, and off once it returns (storage.adoc#reads). */
+    @Test
+    void aReadRunsUnderTheReadTimeoutAndLeavesNoneOnTheConnection() throws SQLException {
+        List<Integer> during = new ArrayList<>();
+        database.sql().forEach("SELECT 1", List.of(), rs -> during.add(rs.getStatement().getQueryTimeout()));
+
+        assertThat(during).containsExactly(Sql.READ_TIMEOUT_SECONDS);
+        try (Connection connection = database.sql().connection();
+                Statement statement = connection.createStatement()) {
+            assertThat(statement.getQueryTimeout()).isZero();
+        }
+    }
+
+    @Test
+    void aStatementH2CancelledAtTheTimeoutIsAReadTimeoutWithItsSentence() {
+        assertThatThrownBy(() -> database.sql().withConnection(connection -> {
+            throw new SQLException("Statement was canceled or the session timed out", "57014", 57014);
+        }, "SELECT 1"))
+                .isInstanceOf(Sql.ReadTimeout.class)
+                .hasMessage("The read took longer than 30 seconds and was stopped."
+                        + " Try again, or ask over a shorter range.");
     }
 
     @Test

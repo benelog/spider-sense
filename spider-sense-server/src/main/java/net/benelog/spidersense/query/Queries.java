@@ -481,22 +481,30 @@ public final class Queries {
      * on its parent chain before the chain leaves the service, so the spans of the
      * service are all the walk needs.
      *
-     * @param tops the spans whose traces are read, by the trace index, or null for every
-     *        trace of the window, which is then read in the order of the window's index
+     * <p>The spans are one pass over the window, in the order of its index, and the traces
+     * {@code tops} names are picked out of it in Java, by a set of ids read first in a
+     * statement of their own. Not {@code trace_id IN (SELECT …)}: H2 evaluates such a
+     * subquery again for every row of the pass once a commit has changed the table, which
+     * a running writer does every flush, and the read then took minutes instead of
+     * seconds (storage.adoc#reads).
+     *
+     * @param tops the spans whose traces are read, or null for every trace of the window
      */
     private void forEachStatement(Window window, @Nullable String service, @Nullable Where tops,
             BiConsumer<Statement, Ancestry> consumer) {
-        Where where = Where.window(window, service);
-        String index = "";
-        if (tops != null) {
-            where = where.and("trace_id IN (SELECT trace_id FROM span WHERE " + tops.sql() + ")",
-                    tops.params().toArray());
-            index = " USE INDEX (span_trace)";
+        Set<String> wanted = tops == null ? null
+                : traceIds(sql, "SELECT DISTINCT trace_id FROM span WHERE " + tops.sql(), tops.params());
+        if (wanted != null && wanted.isEmpty()) {
+            return;
         }
+        Where where = Where.window(window, service);
         Ancestry.Builder walk = new Ancestry.Builder();
         List<Statement> statements = new ArrayList<>();
-        sql.forEach("SELECT " + Ancestry.COLUMNS + ", query_id, duration_ns FROM span" + index
-                + " WHERE " + where.sql(), where.params(), rs -> {
+        sql.forEach("SELECT " + Ancestry.COLUMNS + ", query_id, duration_ns FROM span WHERE " + where.sql(),
+                where.params(), rs -> {
+                    if (wanted != null && !wanted.contains(rs.getString("trace_id"))) {
+                        return;
+                    }
                     walk.add(rs);
                     if (rs.getString("query_id") != null) {
                         statements.add(new Statement(rs.getString("trace_id"), rs.getString("span_id"),
@@ -507,6 +515,17 @@ public final class Queries {
         for (Statement statement : statements) {
             consumer.accept(statement, ancestry);
         }
+    }
+
+    /**
+     * The distinct trace ids a statement answers in its first column: the traces a
+     * pass over the window then picks out, so that no pass tests its rows against a
+     * subquery (storage.adoc#reads).
+     */
+    static Set<String> traceIds(Sql sql, String statement, List<Object> params) {
+        Set<String> ids = new HashSet<>();
+        sql.forEach(statement, params, rs -> ids.add(rs.getString(1)));
+        return ids;
     }
 
     /** The database work of one endpoint or job, summed a statement at a time. */
@@ -1004,11 +1023,32 @@ public final class Queries {
 
     // --- traces --------------------------------------------------------------
 
+    /** Newest first, the trace id breaking a tie: the order of the trace list (api.adoc#traces). */
+    private static final Comparator<Stats.TraceSummary> NEWEST_TRACE_FIRST =
+            Comparator.comparingLong(Stats.TraceSummary::start).reversed()
+                    .thenComparing(Stats.TraceSummary::traceId, Comparator.reverseOrder());
+
+    /**
+     * The traces of the window, newest first. By request, the traces that hold a matching
+     * entry span are read by their ids, in lists of 500 each ordered and cut to the limit,
+     * and the lists are merged in Java: the ids come from one range of the entry spans'
+     * index, and no trace row is tested against a subquery (forEachStatement).
+     */
     public List<Stats.TraceSummary> traces(TraceFilter filter) {
         Where where = traceWhere(filter, true);
-        return withRootSummaries(sql.query("SELECT * FROM trace t WHERE " + where.sql()
-                + " ORDER BY t.start_ms DESC, t.trace_id DESC LIMIT " + Math.max(1, filter.limit()),
-                where.params(), Rows::trace));
+        String tail = " ORDER BY t.start_ms DESC, t.trace_id DESC LIMIT " + Math.max(1, filter.limit());
+        if (!filter.byEntry()) {
+            return withRootSummaries(sql.query("SELECT * FROM trace t WHERE " + where.sql() + tail, where.params(),
+                    Rows::trace));
+        }
+        List<Stats.TraceSummary> traces = new ArrayList<>();
+        for (List<String> chunk : Sql.chunks(List.copyOf(entryTraceIds(filter)))) {
+            Where keys = where.andIn("t.trace_id", chunk);
+            traces.addAll(sql.query("SELECT * FROM trace t WHERE " + keys.sql() + tail, keys.params(), Rows::trace));
+        }
+        traces.sort(NEWEST_TRACE_FIRST);
+        int limit = Math.max(1, filter.limit());
+        return withRootSummaries(traces.size() > limit ? List.copyOf(traces.subList(0, limit)) : traces);
     }
 
     /**
@@ -1046,7 +1086,15 @@ public final class Queries {
 
     public long traceTotal(TraceFilter filter) {
         Where where = traceWhere(filter, false);
-        return sql.count("SELECT COUNT(*) FROM trace t WHERE " + where.sql(), where.params());
+        if (!filter.byEntry()) {
+            return sql.count("SELECT COUNT(*) FROM trace t WHERE " + where.sql(), where.params());
+        }
+        long total = 0;
+        for (List<String> chunk : Sql.chunks(List.copyOf(entryTraceIds(filter)))) {
+            Where keys = where.andIn("t.trace_id", chunk);
+            total += sql.count("SELECT COUNT(*) FROM trace t WHERE " + keys.sql(), keys.params());
+        }
+        return total;
     }
 
     private Where traceWhere(TraceFilter filter, boolean paging) {
@@ -1054,9 +1102,8 @@ public final class Queries {
         Where where;
         if (filter.byEntry()) {
             // A trace starts no later than any of its spans: the bound on the trace narrows the
-            // scan, and the window itself is the entry span's.
-            Where entry = entryWhere(filter);
-            where = new Where("t.start_ms <= ?", window.to()).and(entry.sql(), entry.params().toArray());
+            // read, and the window itself is the entry span's (entryTraceIds).
+            where = new Where("t.start_ms <= ?", window.to());
         } else {
             where = new Where("t.start_ms BETWEEN ? AND ?", window.from(), window.to());
         }
@@ -1127,11 +1174,11 @@ public final class Queries {
     }
 
     /**
-     * "One entry span of the trace starts in the window, is of the service and the endpoint,
-     * and has the duration and the status": a point the Scatter draws, a request a Response
-     * summary bar counts.
+     * The traces with an entry span that starts in the window, is of the service and the
+     * endpoint, and has the duration and the status: a point the Scatter draws, a request
+     * a Response summary bar counts.
      */
-    private static Where entryWhere(TraceFilter filter) {
+    private Set<String> entryTraceIds(TraceFilter filter) {
         Window window = filter.window();
         Where span = new Where("s.entry AND s.start_ms BETWEEN ? AND ?", window.from(), window.to());
         if (filter.service() != null) {
@@ -1141,8 +1188,7 @@ public final class Queries {
             span = span.and("s.endpoint_id = ?", filter.endpointId());
         }
         span = measuredOn(span, "s", filter);
-        return new Where("t.trace_id IN (SELECT s.trace_id FROM span s WHERE " + span.sql() + ")",
-                span.params().toArray());
+        return traceIds(sql, "SELECT DISTINCT s.trace_id FROM span s WHERE " + span.sql(), span.params());
     }
 
     /**
@@ -1294,17 +1340,24 @@ public final class Queries {
         params.add(window.to());
         // The matching span is what has to start in the window, not the trace: a request in
         // it whose trace began before it, under a job, is counted in its group and is its
-        // evidence too. The trace's own start only narrows the scan.
-        Where where = new Where("t.start_ms <= ?", window.to())
-                // An IN over the matching spans rather than an EXISTS per trace: H2 reads
-                // the spans by the predicate's index once instead of probing every trace.
-                // The span's own window makes that read a range of the (…, start_ms) index,
-                // the window's share of the group rather than its whole history (storage.adoc).
-                .and("t.trace_id IN (SELECT s.trace_id FROM span s WHERE " + match.predicate
-                        + " AND s.start_ms BETWEEN ? AND ?)", params.toArray());
+        // evidence too. The matching spans are read once, by the predicate's index, and the
+        // span's own window makes that read a range of the (…, start_ms) index, the window's
+        // share of the group rather than its whole history (storage.adoc). Their traces are
+        // then read by the key, in lists of ids rather than through an IN (SELECT …), which
+        // H2 evaluates again for every trace row once a writer has committed (forEachStatement).
+        Set<String> ids = traceIds(sql, "SELECT DISTINCT s.trace_id FROM span s WHERE " + match.predicate
+                + " AND s.start_ms BETWEEN ? AND ?", params);
+        List<Stats.TraceSummary> traces = new ArrayList<>();
+        for (List<String> chunk : Sql.chunks(List.copyOf(ids))) {
+            List<Object> keys = new ArrayList<>(chunk);
+            keys.add(window.to());
+            traces.addAll(sql.query("SELECT * FROM trace t WHERE t.trace_id IN (" + Sql.placeholders(chunk.size())
+                    + ") AND t.start_ms <= ?", keys, Rows::trace));
+        }
         // The trace id breaks a tie, so the same window names the same evidence (findings.adoc).
-        return sql.query("SELECT * FROM trace t WHERE " + where.sql() + " ORDER BY t.start_ms DESC, t.trace_id"
-                + " LIMIT " + Math.max(1, limit), where.params(), Rows::trace);
+        traces.sort(Comparator.comparingLong(Stats.TraceSummary::start).reversed()
+                .thenComparing(Stats.TraceSummary::traceId));
+        return traces.size() > Math.max(1, limit) ? List.copyOf(traces.subList(0, Math.max(1, limit))) : traces;
     }
 
     /**
@@ -2330,13 +2383,24 @@ public final class Queries {
          */
         static Ancestry of(Sql sql, Window window, @Nullable String service) {
             Where where = Where.window(window, null);
-            if (service != null) {
-                Where traced = Where.window(window, service);
-                where = where.and("trace_id IN (SELECT trace_id FROM span WHERE " + traced.sql() + ")",
-                        traced.params().toArray());
-            }
             Builder builder = new Builder();
-            sql.forEach("SELECT " + COLUMNS + " FROM span WHERE " + where.sql(), where.params(), builder::add);
+            if (service == null) {
+                sql.forEach("SELECT " + COLUMNS + " FROM span WHERE " + where.sql(), where.params(), builder::add);
+                return builder.build();
+            }
+            // The service's traces are a set read first, and the pass over the window keeps
+            // their rows: a subquery in the pass is evaluated again per row under a writer
+            // (forEachStatement).
+            Where traced = Where.window(window, service);
+            Set<String> wanted = traceIds(sql, "SELECT DISTINCT trace_id FROM span WHERE " + traced.sql(),
+                    traced.params());
+            if (!wanted.isEmpty()) {
+                sql.forEach("SELECT " + COLUMNS + " FROM span WHERE " + where.sql(), where.params(), rs -> {
+                    if (wanted.contains(rs.getString("trace_id"))) {
+                        builder.add(rs);
+                    }
+                });
+            }
             return builder.build();
         }
 

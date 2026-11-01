@@ -11,6 +11,7 @@ import net.benelog.spidersense.query.Window;
 import net.benelog.spidersense.server.Config;
 import net.benelog.spidersense.server.Version;
 import net.benelog.spidersense.store.Importer;
+import net.benelog.spidersense.store.Sql;
 import net.benelog.spidersense.store.Store;
 import net.benelog.spidersilk.App;
 import net.benelog.spidersilk.HttpStatus;
@@ -78,6 +79,10 @@ public final class StatusApi {
                         WebResponse.json(ErrorBody.json(req.errorMessage(), ErrorBody.reason(status))));
             }
         }
+        // A read the store stopped at its timeout is a 503 with the store's sentence, so the
+        // page shows it with its Try again rather than waiting (storage.adoc#reads).
+        app.exception(Sql.ReadTimeout.class, (req, e) -> ErrorBody.response(
+                HttpStatus.SERVICE_UNAVAILABLE, e.getMessage(), ErrorBody.reason(HttpStatus.SERVICE_UNAVAILABLE)));
     }
 
     public WebResponse status(WebRequest req) {

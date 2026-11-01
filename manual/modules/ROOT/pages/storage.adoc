@@ -351,10 +351,10 @@ The spans are read with the walk's columns, the query id and the duration, and t
 A database span's nearest entry span of its own service lies on its chain before the chain leaves the service, so with a service given only that service's spans are read.
 Every entry span is a request of its own, so two requests of one service in one trace, a request it makes to itself or a message it consumes itself, each count only their own statements.
 `slow-job` is the same aggregation over `span WHERE parent_span_id IS NULL AND kind = 'INTERNAL'` grouped by `(service, name)`, and a database span is a run's when its chain reaches the run without passing an entry span.
-Only the endpoints and jobs that crossed the threshold are counted, since only they become findings: the traces that hold one of their requests or runs are read by the `(trace_id, span_id)` index, and a job's runs by its service's `(service, start_ms)` index.
+Only the endpoints and jobs that crossed the threshold are counted, since only they become findings: the ids of the traces that hold one of their requests or runs are read first, from the `(endpoint_id, start_ms)` index or, for a job's runs, the service's `(service, start_ms)` index, and one pass over the service's window, in the order of its index, keeps the spans of those traces.
 `check` and `compare` count every endpoint of the window, from one pass over its spans.
 The job's aggregate carries `MAX(start_ms)`, and its newest run, whose attributes give the code frames, is read at that instant through the same index, with the row id breaking a tie; ordered by start with a second sort key, the read sorted every span of the service in the window.
-The sample of traces a `slow-endpoint` or `slow-job` splits its time over is read by the `(trace_id, span_id)` index (`USE INDEX (span_trace)`), as the database work is: left to itself, H2 read every span of the service in the window for a sample of twenty traces.
+The sample of traces a `slow-endpoint` or `slow-job` splits its time over is read by the `(trace_id, span_id)` index (`USE INDEX (span_trace)`), the ids in the statement: left to itself, H2 read every span of the service in the window for a sample of twenty traces.
 `slow-query` and `slow-job` put their threshold in the statement, `HAVING PERCENTILE_DISC(0.95) WITHIN GROUP (ORDER BY duration_ns) > :thresholdNs`, and read every group that passes it rather than the top of a list.
 `slow-query` aggregates, in that one pass, only the statements no ignored endpoint ran: a span that is not an ignored span and whose trace root, read through the trace summary, is not one either (xref:configuration.adoc#ignored-endpoints[Ignored endpoints]).
 The other kinds are the endpoint, query and error aggregations above, filtered by the thresholds.
@@ -363,12 +363,16 @@ The parent-chain walk is one: the query callers, the error endpoints, `n-plus-on
 The outbound HTTP spans are the other: `n-plus-one-http` and `slow-external` read the same rows.
 Every outbound HTTP span of the window is read, with no limit, because the call's target and name live in its attributes and a finding counts every call and every request of the window.
 A row is held as the names it is grouped by and its measures, without its attributes, which are read again by span id for the one call a finding takes its code from.
-For one service the walk reads only the traces that have a span of that service in the window, which is where every entry span its spans can reach lies.
+For one service the walk reads only the traces that have a span of that service in the window, which is where every entry span its spans can reach lies: their ids come from the service's `(service, start_ms)` index first, and the pass over the window keeps their rows.
 The query and error lists read it the same way, so a finding's callers and endpoints are the list's, except that a `slow-query` finding's callers leave out the calls an ignored endpoint's trace made, which the queries page still lists.
 The error list also reads the failed outbound HTTP calls of its groups in the window, by the `error_id` index, because a group's `target` is made from their attributes.
-* The traces that contain a group (a finding's evidence and sample, the slowest and newest traces of the endpoint, query and error pages): `SELECT * FROM trace t WHERE t.start_ms BETWEEN ? AND ? AND t.trace_id IN (SELECT s.trace_id FROM span s WHERE s.<group> = ? AND s.start_ms BETWEEN ? AND ?)`.
-The matching span starts in the window too, so the subquery is a range of the group's `(…, start_ms)` index.
+* No statement tests its rows against `IN (SELECT … FROM span …)`.
+H2 reuses such a subquery's result only while its table has not changed, and under a running writer `span` changes at every flush, so the subquery ran again for every row of the outer statement: the findings of a 15-minute window of the shared demo, 2 seconds with the writer idle, took minutes under it, and four asked at once took longer than anyone waited.
+The ids the read is about come from a statement of their own, and either a pass over the window keeps their rows in Java (the walk, the database work) or the rows are read by the key in `IN` lists of 500 (the traces of a group, the trace list by request).
+* The traces that contain a group (a finding's evidence and sample, the slowest and newest traces of the endpoint, query and error pages): `SELECT DISTINCT s.trace_id FROM span s WHERE s.<group> = ? AND s.start_ms BETWEEN ? AND ?`, then `SELECT * FROM trace t WHERE t.trace_id IN (…) AND t.start_ms <= ?` over those ids, newest first in Java, the trace id breaking a tie.
+The matching span starts in the window, so the first statement is a range of the group's `(…, start_ms)` index.
 It costs the window's share of the group, never its whole history.
+The trace list by request reads the same way, with the entry span's filters on the first statement and the page's cursor and limit on each list of ids.
 The slowest are ordered by the group's own spans rather than by the trace: `SELECT t.* FROM (SELECT s.trace_id, MAX(s.duration_ns) AS match_ns FROM span s WHERE s.<group> = ? AND s.start_ms BETWEEN ? AND ? GROUP BY s.trace_id) m JOIN trace t ON t.trace_id = m.trace_id WHERE t.start_ms BETWEEN ? AND ? ORDER BY m.match_ns DESC, t.trace_id`, the same range of the same index, then each trace row by its key.
 A `slow-external` group has no column to match, so its traces are those of its slowest calls, in the calls' order, read by the trace's key.
 * The xref:findings.adoc#schema[schema block] of a query group: `SELECT schema_name, table_name, indexes FROM db_table WHERE service = ?`, read once per answer and matched against each statement's tables in Java, case-insensitively.
@@ -385,6 +389,9 @@ A scan of the window is acceptable at local-development volumes.
 
 Connections come from H2's `JdbcConnectionPool`, at most 8.
 The writer borrows one of them for each flush and returns it after, so a flush can wait for a connection behind API reads; only the flush at exit opens a connection outside the pool.
+Every read runs under a query timeout of 30 seconds, set on the statement before it runs and taken off before the connection goes back to the pool, since H2 keeps the timeout on the session and the writer's and the sweeper's statements have no bound.
+A read H2 stops at it is answered `503` with `The read took longer than 30 seconds and was stopped. Try again, or ask over a shorter range.`, which the UI shows with its *Try again* (xref:ui.adoc#live-refresh[Live refresh]), and the server logs the statement.
+A request whose browser has gone, because the page was reloaded or left, still runs on the server, since nothing tells a handler that its client dropped the connection, and the bound is what ends it.
 The process that opens the file sizes H2's page cache to its own heap: a sixteenth of the maximum heap, never below H2's 16 MiB and never above 256 MiB.
 Every scan of a window reads the window's pages, and a cache smaller than them reads each page from the file again on every scan; findings makes several.
 The cache lives in the heap of the process that owns the engine, which is the monitored application in embedded mode, so it is a share of that heap rather than a fixed size.
@@ -430,7 +437,7 @@ H2 appends a chunk to the file for every commit, which is every flush: the new r
 A chunk's space is reused once no page in it is current any more and no statement is still reading the version it belongs to, 45 seconds after that (H2's `RETENTION_TIME`).
 The file therefore grows while a statement runs for seconds: every chunk written meanwhile is kept for it.
 Several agents asking for findings in a loop, each answer taking twenty seconds, grew a store of 100 MiB of data to 3.2 GB in forty minutes, and the same loop over a fresh store grew it 2.5 MB a second once a statement held a version for minutes.
-Every statement of Spider Sense's own is bounded by its window (<<reads,How it is read>>), and the findings of a 15-minute window of the shared demo answer in a few seconds; `sql` is bounded by nothing but what it asks.
+Every statement of Spider Sense's own is bounded by its window and by the 30-second read timeout (<<reads,How it is read>>), and the findings of a 15-minute window of the shared demo answer in a few seconds; `sql` is bounded by nothing but what it asks and its own 10 seconds.
 The file never shrinks while it is open, and an H2 close compacts for `MAX_COMPACT_TIME`, 200 ms, which moved nothing in that file.
 The flush at exit (<<writer,How it is written>>) therefore shuts the engine down itself when the file is 256 MiB or more, whether or not anything was queued, and reads H2's fill rates first: when less than half of the file is live data, the chunks' share of the file times the live share of the chunks, it closes with `SHUTDOWN COMPACT`, which rewrites the file to its live data.
 The 3.2 GB file became 106 MiB in under two seconds.

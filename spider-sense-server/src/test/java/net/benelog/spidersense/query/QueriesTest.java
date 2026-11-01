@@ -4,8 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.Assertions.within;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
+import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.List;
+import javax.sql.DataSource;
 
 import io.opentelemetry.proto.common.v1.AnyValue;
 import io.opentelemetry.proto.common.v1.ArrayValue;
@@ -20,6 +24,7 @@ import net.benelog.spidersense.TestStore;
 import net.benelog.spidersense.ingest.OtlpDecoder;
 import net.benelog.spidersense.store.Ids;
 import net.benelog.spidersense.store.LogRecord;
+import net.benelog.spidersense.store.Sql;
 import net.benelog.spidersense.store.Store;
 import net.benelog.spidersense.store.Sweeper;
 
@@ -48,6 +53,67 @@ class QueriesTest {
 
     private void flush() {
         store.writer().awaitIdle(5_000);
+    }
+
+    /** The statements a Queries prepared on this store, through a connection that records them. */
+    private final List<String> prepared = new ArrayList<>();
+
+    private Queries recording() {
+        ClassLoader loader = getClass().getClassLoader();
+        DataSource source = (DataSource) Proxy.newProxyInstance(loader, new Class<?>[] {DataSource.class},
+                (proxy, method, args) -> {
+                    if (!method.getName().equals("getConnection")) {
+                        throw new UnsupportedOperationException(method.getName());
+                    }
+                    Connection real = store.sql().connection();
+                    return Proxy.newProxyInstance(loader, new Class<?>[] {Connection.class}, (p, m, a) -> {
+                        if (m.getName().equals("prepareStatement")) {
+                            prepared.add((String) a[0]);
+                        }
+                        try {
+                            return m.invoke(real, a);
+                        } catch (InvocationTargetException e) {
+                            throw e.getCause();
+                        }
+                    });
+                });
+        return new Queries(new Sql(source), store.tingles(), store.services());
+    }
+
+    @Test
+    void noReadTestsItsRowsAgainstASubqueryOverSpan() {
+        // H2 evaluates `IN (SELECT …)` again for every row once a writer has committed, so the
+        // traces a read is about come from a statement of their own (storage.adoc#reads).
+        Span.Builder run = Otlp.span(traceId(1), spanId(1), "ReportJob.run", Span.SpanKind.SPAN_KIND_INTERNAL,
+                NOW, 900);
+        Span.Builder runStatement = Otlp.child(run, spanId(2), "SELECT", Span.SpanKind.SPAN_KIND_CLIENT, NOW + 1, 120,
+                Otlp.attr("db.system", "h2"), Otlp.attr("db.statement", "select * from orders"));
+        decoder.ingest(Otlp.traces(Otlp.service("worker"), run, runStatement));
+        Span.Builder request = Otlp.span(traceId(3), spanId(3), "GET /orders", Span.SpanKind.SPAN_KIND_SERVER,
+                NOW + 10, 50, Otlp.attr("http.route", "/orders"), Otlp.attr("http.request.method", "GET"));
+        Span.Builder requestStatement = Otlp.child(request, spanId(4), "SELECT", Span.SpanKind.SPAN_KIND_CLIENT,
+                NOW + 11, 20, Otlp.attr("db.system", "h2"), Otlp.attr("db.statement", "select * from orders"));
+        decoder.ingest(Otlp.traces(Otlp.service("orders"), request, requestStatement));
+        flush();
+        Queries recorded = recording();
+        String endpoint = Ids.endpointId("orders", "GET /orders");
+        Queries.TraceFilter byRequest = new Queries.TraceFilter(window, "orders", null, null, null, null, null,
+                null, null, 50, true);
+
+        assertThat(recorded.jobDatabaseWork(window, "worker", List.of("ReportJob.run")))
+                .containsEntry("worker\0ReportJob.run", new Queries.DbWork(1, 120, 1));
+        assertThat(recorded.databaseWork(window, "orders", List.of(endpoint)))
+                .containsEntry(endpoint, new Queries.DbWork(1, 20, 0));
+        assertThat(recorded.queries(window, "orders", null, 10, null))
+                .singleElement().satisfies(group -> assertThat(group.callers()).hasSize(1));
+        assertThat(recorded.tracesContaining(window, Queries.SpanMatch.endpoint(endpoint), 20,
+                Queries.TraceOrder.NEWEST)).extracting(Stats.TraceSummary::traceId).containsExactly(traceId(3));
+        assertThat(recorded.traces(byRequest)).extracting(Stats.TraceSummary::traceId).containsExactly(traceId(3));
+        assertThat(recorded.traceTotal(byRequest)).isEqualTo(1);
+
+        assertThat(prepared).isNotEmpty()
+                .noneMatch(statement -> statement.contains("IN (SELECT"))
+                .anyMatch(statement -> statement.startsWith("SELECT DISTINCT"));
     }
 
     @Test
