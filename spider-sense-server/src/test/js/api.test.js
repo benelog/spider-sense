@@ -180,6 +180,23 @@ test('a fetch two loads share is aborted only once both have let go of it', asyn
   assert.deepEqual(await second, { ok: true });
 });
 
+test('a load that follows an aborted one at once fetches for itself, and does not join the aborted fetch', async () => {
+  const calls = stubFetch();
+  const a = new AbortController();
+  const b = new AbortController();
+  const first = withSignal(a.signal, () => getJSON('/api/queries'));
+  a.abort();   // In the same tick, as router.setQuery and a page's own load() do.
+  const second = withSignal(b.signal, () => getJSON('/api/queries'));
+  await assert.rejects(first, (e) => isAborted(e));
+  assert.equal(calls.length, 2, 'the first fetch is aborted, so it cannot answer the second load');
+  await settle();
+  const third = withSignal(new AbortController().signal, () => getJSON('/api/queries'));
+  assert.equal(calls.length, 2, 'the aborted fetch cleans up after itself and leaves the newer one shared');
+  calls[1].answer();
+  assert.deepEqual(await second, { ok: true });
+  assert.deepEqual(await third, { ok: true });
+});
+
 test('an asker without a signal keeps a shared fetch alive', async () => {
   const calls = stubFetch();
   const shell = getJSON('/api/status');

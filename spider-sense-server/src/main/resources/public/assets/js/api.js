@@ -288,7 +288,8 @@ export function getJSON(path, query) {
   const url = path + qs(query);
   const signal = scopeSignal;
   let shared = inflight.get(url);
-  if (!shared) {
+  // An aborted fetch stays in the map until its rejection settles, and it cannot answer anybody.
+  if (!shared || shared.controller.signal.aborted) {
     const controller = new AbortController();
     // askers: the loads that can still abort; an asker without a signal keeps the fetch alive.
     shared = { controller, askers: 0, pinned: false, promise: null };
