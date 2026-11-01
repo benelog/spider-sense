@@ -285,7 +285,7 @@ export function render(root, ctx) {
       sort: sortState,
       onSort,
       rowKey: (r) => r.key,
-      rowClass: (r) => 'profile-row' + (failed(r) ? ' err' : slow(r) ? ' warn' : '') + (profile.hot.has(r.key) ? ' hot' : ''),
+      rowClass: (r) => 'profile-row' + (failed(r) ? ' err' : slow(r) ? ' warn' : '') + (profile.hot.has(r.key) ? ' hot' : '') + (selectedSpan === r.key ? ' selected' : ''),
       // A run's row opens and folds it in place; a span's opens the span.
       onRowClick: (r) => (r.run ? flip(expandedRuns, r.run.key) : openSpan(r.span)),
       empty: 'This trace has no span.',

@@ -107,6 +107,19 @@ test('a sort of the profile keeps the table, the focus on its header and the sid
   instance.destroy();
 });
 
+test('a sort of the profile keeps the row of the open span selected', async () => {
+  const { root, instance } = await open('selected', 100, [
+    span('root', null, 0, 100), span('slow', 'root', 10, 60), span('quick', 'root', 75, 5),
+  ], { view: 'profile' });
+  const selected = () => root.querySelectorAll('tr.selected').map((tr) => tr.dataset.key);
+  root.querySelectorAll('tr.profile-row').find((tr) => tr.dataset.key === 'slow').click();
+  assert.deepEqual(selected(), ['slow']);
+  root.querySelectorAll('th button').find((b) => b.textContent.startsWith('Self')).click();
+  assert.deepEqual(root.querySelectorAll('tr.profile-row').map((tr) => tr.dataset.key), ['slow', 'root', 'quick']);
+  assert.deepEqual(selected(), ['slow'], 'the drawer is still open on that span');
+  instance.destroy();
+});
+
 test('the header counts one span, one error and one log in the singular', async () => {
   const log = { id: 'l1', at: T0 + 1, severity: 'ERROR', logger: 'web.Items', body: 'boom', attributes: {} };
   const { root, instance } = await open('single', 4, [span('root', null, 0, 4, { error: true, status: 'ERROR' })], {}, [log]);
