@@ -2,6 +2,7 @@
 import './browser-env.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { document } from './fake-dom.js';
 import { impactText, numberText, evidence, windowName } from '../../main/resources/public/assets/js/pages/findings.js';
 import { state } from '../../main/resources/public/assets/js/api.js';
@@ -274,6 +275,25 @@ test('a row is one row at every width, its cells named for the narrow layout to 
   assert.deepEqual(rowsOf(root)[1].children.map((td) => td.className.split(' ').find((c) => c.startsWith('f-c-'))),
     ['f-c-rank', 'f-c-severity', 'f-c-state', 'f-c-kind', 'f-c-service', 'f-c-title', 'f-c-impact']);
   instance.destroy();
+});
+
+test('the table states its roles, since below 720 px it is not displayed as one (ui.adoc#accessibility)', async () => {
+  const { root, instance } = await openFindings();
+  const roles = (selector) => [...new Set(root.querySelectorAll(selector).map((n) => n.getAttribute('role')))];
+  assert.deepEqual(roles('table'), ['table']);
+  assert.deepEqual(roles('thead, tbody'), ['rowgroup']);
+  assert.deepEqual(roles('tr'), ['row']);
+  assert.deepEqual(roles('th'), ['columnheader']);
+  assert.deepEqual(roles('td'), ['cell']);
+  assert.equal(root.querySelectorAll('th').length, 7, 'a column header for each of the row\'s cells');
+  instance.destroy();
+});
+
+test('below 720 px the head leaves the sight and the layout, not the accessibility tree (ui.adoc#accessibility)', () => {
+  const css = readFileSync(new URL('../../main/resources/public/assets/app.css', import.meta.url), 'utf8');
+  const rule = (selector) => css.slice(css.indexOf(selector + ' {')).match(/\{([^}]*)\}/)[1].trim().split(/\s*;\s*/).filter(Boolean);
+  assert.deepEqual(rule('.f-table thead'), rule('.sr-only'), 'the same pattern, for an element .sr-only cannot be set on at one width only');
+  assert.ok(rule('.f-table thead').includes('position: absolute'), 'out of the flow, so the rows start where they did');
 });
 
 test('a change of the top bar keeps the filters, and no internal link carries them (pages.adoc#findings)', async () => {

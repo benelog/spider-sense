@@ -143,6 +143,32 @@ test('an open detail row whose key changed keeps the parts that did not, a part 
   assert.equal(rowsOf(node)[1].all('td')[0].children[0].children[1].textContent, 'g()');
 });
 
+test('with `roles` every element states its table role, also in a row a refresh or an opened detail adds (ui.adoc#accessibility)', () => {
+  const roleOf = (node) => node.getAttribute('role');
+  const node = table(columns, {
+    roles: true, rowKey: (r) => r.id, detail: (r) => 'detail of ' + r.name, rows: [{ id: 1, name: 'A' }],
+  });
+  const [t] = node.all('table');
+  assert.equal(roleOf(t), 'table');
+  assert.deepEqual(t.children.map(roleOf), ['rowgroup', 'rowgroup'], 'the head and the body');
+  assert.deepEqual(node.all('thead')[0].children.map(roleOf), ['row']);
+  assert.deepEqual(node.all('th').map(roleOf), ['columnheader', 'columnheader']);
+  rowsOf(node)[0].click();
+  node.setRows([{ id: 1, name: 'A' }, { id: 2, name: 'B' }]);
+  assert.deepEqual(rowsOf(node).map(roleOf), ['row', 'row', 'row'], 'the row, its open detail and a new one');
+  assert.deepEqual(node.all('td').map(roleOf), ['cell', 'cell', 'cell', 'cell', 'cell']);
+  node.setRows([]);
+  assert.deepEqual(rowsOf(node).map(roleOf), ['row'], 'and the row that says it is empty');
+  assert.equal(roleOf(node.all('td')[0]), 'cell');
+});
+
+test('a table without `roles` leaves them to the browser', () => {
+  const node = table(columns, { rows: [{ name: 'A' }] });
+  for (const tag of ['table', 'thead', 'tbody', 'tr', 'th', 'td']) {
+    assert.deepEqual(node.all(tag).filter((n) => n.hasAttribute('role')), [], tag);
+  }
+});
+
 test('a segmented switch presses one button and reports a change of choice only', async () => {
   const { segmented } = await import('../../main/resources/public/assets/js/ui.js');
   const chosen = [];

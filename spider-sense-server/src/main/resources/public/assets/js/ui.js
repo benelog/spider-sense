@@ -405,7 +405,7 @@ function refocus(root, { path, tag }) {
 /**
  * columns: [{ key, label, align, width, sortable, sortKey, render(row, index), title(row), cls }]
  * opts: { rows, sort: {key, dir}, onSort(key), onRowClick(row), rowKey(row), rowClass(row), empty,
- *         detail(row), expanded, detailKey(row), detailClass }
+ *         detail(row), expanded, detailKey(row), detailClass, roles }
  *
  * The node it returns keeps the options: `node.setRows(rows)` renders new rows into the same
  * table, reusing each row by its key and each cell that did not change, so a Live refresh keeps
@@ -416,17 +416,23 @@ function refocus(root, { path, tag }) {
  * `expanded` is the set of the open rows' keys, which the caller may share. An open detail row
  * is built once and left alone by later rows, unless its `detailKey` changed; then it is built
  * anew, and the parts of it that did not change stay.
+ *
+ * With `roles`, every element states its table role, for a table a stylesheet lays out as
+ * something else: some browsers drop the roles of what is no longer displayed as a table
+ * (ui.adoc#accessibility).
  */
 export function table(columns, opts = {}) {
+  const role = (name) => (opts.roles ? name : null);
   const wrap = h('div.table-wrap');
-  const t = h('table.table');
-  const thead = h('thead');
-  const tr = h('tr');
+  const t = h('table.table', { role: role('table') });
+  const thead = h('thead', { role: role('rowgroup') });
+  const tr = h('tr', { role: role('row') });
   for (const col of columns) {
     const th = h('th', {
       class: [alignClass(col), col.sortable !== false && opts.onSort ? 'sortable' : null].filter(Boolean).join(' ') || null,
       style: col.width ? { width: col.width } : null,
       scope: 'col',
+      role: role('columnheader'),
     });
     const sortable = col.sortable !== false && opts.onSort;
     const sortKey = col.sortKey || col.key;
@@ -444,7 +450,7 @@ export function table(columns, opts = {}) {
   }
   thead.appendChild(tr);
   t.appendChild(thead);
-  const tbody = h('tbody');
+  const tbody = h('tbody', { role: role('rowgroup') });
   t.appendChild(tbody);
   wrap.appendChild(t);
 
@@ -464,6 +470,7 @@ export function table(columns, opts = {}) {
       class: opts.rowClass ? opts.rowClass(row) : null,
       tabindex: activate ? 0 : null,
       'aria-expanded': opts.detail ? String(expanded.has(key)) : null,
+      role: role('row'),
     });
     if (activate) {
       tr.classList.add('clickable');
@@ -479,6 +486,7 @@ export function table(columns, opts = {}) {
       const td = h('td', {
         class: [alignClass(col), col.cls].filter(Boolean).join(' ') || null,
         title: col.title ? col.title(row) : null,
+        role: role('cell'),
       });
       const v = col.render(row, i);
       if (v !== null && v !== undefined) append(td, [v]);
@@ -487,14 +495,14 @@ export function table(columns, opts = {}) {
     return tr;
   }
 
-  const detailCell = (row) => h('td', { colspan: columns.length }, opts.detail(row));
+  const detailCell = (row) => h('td', { colspan: columns.length, role: role('cell') }, opts.detail(row));
   const detailKeyOf = (row) => (opts.detailKey ? String(opts.detailKey(row)) : '');
 
   function paint() {
     if (!rows.length) {
       clear(tbody);
       const empty = typeof opts.empty === 'function' ? opts.empty() : opts.empty;
-      tbody.appendChild(h('tr.empty-row', h('td', { colspan: columns.length },
+      tbody.appendChild(h('tr.empty-row', { role: role('row') }, h('td', { colspan: columns.length, role: role('cell') },
         h('span.muted', empty || 'Nothing in this window.'))));
       return;
     }
@@ -507,7 +515,7 @@ export function table(columns, opts = {}) {
     renderList(tbody, items, {
       key: (item) => item.key,
       create: (item) => (item.detail
-        ? h('tr', { class: opts.detailClass || null, dataset: { detail: detailKeyOf(item.row) } }, detailCell(item.row))
+        ? h('tr', { class: opts.detailClass || null, role: role('row'), dataset: { detail: detailKeyOf(item.row) } }, detailCell(item.row))
         : buildRow(item.row, item.i, item.key)),
       update: (node, item) => {
         if (item.detail) {

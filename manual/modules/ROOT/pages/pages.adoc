@@ -121,7 +121,7 @@ Each cell's title says the number in words, since the column mixes units: `1,234
 
 Below 720 px the rows read as the Overview's finding rows, and the table does not scroll sideways.
 A row has the severity dot with the position under it, then the severity word and the state, kind and service chips, the title in bold, and the impact.
-The title wraps rather than being cut, and the column headers are left out.
+The title wraps rather than being cut, and the column headers go out of sight, without leaving the table for a screen reader.
 The row is the same row at every width: it opens the same evidence in place.
 
 A row click expands the row in place to show the evidence, in this order:

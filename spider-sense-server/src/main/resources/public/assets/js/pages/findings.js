@@ -519,6 +519,7 @@ export function render(root, ctx) {
         detailKey: evidenceSignature,
         detailClass: 'f-detail',
         expanded,
+        roles: true,
         empty: () => (rows.length
           ? ['No finding matches these filters. ', h('button.link-btn', { type: 'button', onclick: clearFilters }, 'Clear the filters')]
           : 'Nothing worth fixing ' + windowName() + '.'),
