@@ -211,7 +211,9 @@ A full-height panel holds one SVG, drawn by hand without a library.
 The layout runs left to right in columns: the `user` node first, then the services ordered by the longest path from a source, then the external nodes (databases, hosts, destinations) in the last column.
 A service that no traced call reaches is a source.
 A cycle has no longest path, so the call that closes it is set aside for the layout: a walk from the sources, then from the services the `user` node calls, then from the rest, each by name, finds that call, and the services of a cycle start in the first service column whatever order the API lists them in.
-Nodes within a column are sorted by name and spaced evenly.
+Nodes within a column are ordered by the mean row of their callers in earlier columns, ties by name, and spaced evenly.
+A node with no caller in an earlier column comes after the ones that have one, by name.
+So a service's database sits level with it and most edges stay short, and the order depends on the nodes and the edges alone, not on the order the API lists them.
 The layout is computed once per set of nodes and edges and kept while Live refreshes the numbers, so nodes do not jump.
 An edge that appears or leaves the window, which can move a service to another column, lays the map out again.
 
@@ -227,9 +229,13 @@ The service filter dims every node and edge that is neither the chosen service n
 [#map-edges]
 An edge is a cubic curve from the right edge of the caller to the left edge of the callee, with an arrowhead.
 Its stroke width is `1 + log10(calls)`, capped at 5, in `--silk` at 60% opacity, or `--err` when the edge carries errors.
-An edge that skips a column bows around the nodes in between, so no edge runs under a node: its control points are pushed up or down by 0.6 row pitches, away from the nearest node it would otherwise cross.
-A call that closes a cycle runs back to an earlier column, or to its own node, so it goes the other way: from the left edge of the caller to the right edge of the callee, a quarter of the node's height below the middle, bowed below the row by 0.6 row pitches, or above it from a quarter above the middle, and further each time that is not enough to clear both end nodes and every node in the columns it spans.
-It never shares an end or a stretch with the forward edge of the same pair.
+No edge runs under a node it does not join.
+An edge that skips a column bows around the nodes in between: its control points are pushed up or down by 0.6 row pitches, away from the nearest node it would otherwise cross, and a further 0.6 each time that is not enough, four times at most.
+When no bow clears them, the edge runs through the gaps between the rows instead, as a chain of cubics.
+It crosses each column level, at the height nearest the line to its callee that stays 8 px from every node, and changes height only in the channels between the columns.
+A call that closes a cycle runs back to an earlier column, or to its own node, so it goes the other way: from the left edge of the caller to the right edge of the callee, a quarter of the node's height below the middle, bowed below the row by 0.6 row pitches, or above it from a quarter above the middle, and further each time that is not enough to clear both end nodes and every node in the columns it spans, four times at most.
+When no bow clears them, it runs through the gaps of the columns in between as a forward edge does, and a service calling itself in a full column takes the smallest bow, which stays in the gap beside its node.
+It never shares an end with the forward edge of the same pair, and it shares no stretch with it unless both run through one gap.
 Its label sits above the curve at 40% of its length, on a small `--bg-panel` halo so it never touches the arrowhead.
 The label gives the calls, and the errors in `--err` when there are any.
 The average and the p95 are in the hover tooltip.
@@ -241,7 +247,12 @@ For a service the drawer holds the stat tiles (requests, Apdex, error rate, p95,
 For an external node it holds the calls, the errors, the average, the p95, and the services that call it with their counts.
 For the `user` node, which has no numbers of its own and no caller, it holds the requests its edges carry, as its node line counts them, their errors, and the services they reach, each with its requests, errors and p95.
 
-The SVG has a minimum width of `columns × 260` px and scrolls horizontally inside its panel on a narrow screen.
+The SVG fits its panel by default: it scales down to the panel's width and height, and never above its natural size.
+It stops at 75%, where a node's name reads at 9 px and its second line just under 8, so a smaller panel scrolls instead.
+That makes the fitted SVG's minimum width `columns × 260` px at 75%, and it scrolls horizontally inside its panel on a narrow screen.
+A window resize fits it again.
+The *Natural size* toggle in the panel's header draws the SVG at 100%, with a minimum width of `columns × 260` px, and the panel scrolls.
+The toggle is there only when the two sizes differ, so a map that fits at its natural size has none.
 The panel is as high as the viewport minus the top bar, and at least 420 px.
 When no call has been traced at all, the page shows the usual sentence and the snippet instead.
 

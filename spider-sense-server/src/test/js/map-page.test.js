@@ -8,6 +8,10 @@ const JS = '../../main/resources/public/assets/js/';
 const settle = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 let api, ui, page;
 
+/** What the page registered for the window's resize, which the tests fire. */
+let resized = () => {};
+globalThis.addEventListener = (type, listener) => { if (type === 'resize') resized = listener; };
+
 /** One request from outside reaches orders, which calls example.com once, and that call fails. */
 const MAP = {
   window: { from: 0, to: 60_000 },
@@ -71,6 +75,177 @@ const pairsOf = (dl) => {
   const items = dl.children.map((c) => c.textContent);
   return items.filter((_, i) => i % 2 === 0).map((dt, i) => [dt, items[2 * i + 1]]);
 };
+
+/** The demo's map, as the issue measured it, with every number the page reads. */
+function demoMap() {
+  const service = (name) => ({ ...MAP.nodes[1], id: 'svc:' + name, name });
+  const database = (name) => ({ id: 'db:' + name, kind: 'db', name: 'h2:~/db/spider-sense/' + name, calls: 3, errors: 0, avgMs: 2, p95Ms: 4 });
+  const call = (from, to) => ({ from, to, calls: 3, errors: 0, avgMs: 2, p95Ms: 4 });
+  const web = ['servlet-warehouse', 'silk-bookstore', 'spring-orders'];
+  const own = { 'batch-worker': 'worker', 'servlet-warehouse': 'warehouse', 'silk-bookstore': 'bookstore', 'spring-orders': 'orders' };
+  return {
+    window: MAP.window,
+    nodes: [MAP.nodes[0], ...['batch-worker', 'load-gen', ...web].map(service), ...Object.values(own).map(database)],
+    edges: [
+      ...['load-gen', ...web].map((name) => call('user', 'svc:' + name)),
+      ...web.map((name) => call('svc:load-gen', 'svc:' + name)),
+      call('svc:spring-orders', 'svc:silk-bookstore'),
+      ...Object.entries(own).map(([from, to]) => call('svc:' + from, 'db:' + to)),
+    ],
+  };
+}
+
+/** The points of a drawn path, sampled finely: it is `M x,y` and one `C` per cubic. */
+function pointsOfPath(d) {
+  const numbers = d.match(/-?[\d.]+/g).map(Number);
+  const out = [];
+  for (let i = 2; i + 5 < numbers.length; i += 6) {
+    const [ax, ay, bx, by, cx, cy] = numbers.slice(i, i + 6);
+    const [sx, sy] = numbers.slice(i - 2, i);
+    for (let k = 0; k <= 500; k++) {
+      const t = k / 500, u = 1 - t;
+      out.push({
+        x: u * u * u * sx + 3 * u * u * t * ax + 3 * u * t * t * bx + t * t * t * cx,
+        y: u * u * u * sy + 3 * u * u * t * ay + 3 * u * t * t * by + t * t * t * cy,
+      });
+    }
+  }
+  return out;
+}
+
+const boxOf = (g) => {
+  const [, x, y] = /translate\((-?[\d.]+),(-?[\d.]+)\)/.exec(g.getAttribute('transform')).map(Number);
+  return { id: g.getAttribute('data-id'), x, y };
+};
+
+test('no edge drawn on the demo map runs under a node it does not join', async () => {
+  const { root, instance } = await open(demoMap());
+  const boxes = root.querySelectorAll('g.map-node').map(boxOf);
+  assert.equal(boxes.length, 10);
+  const edges = root.querySelectorAll('g.map-edge');
+  assert.equal(edges.length, 12);
+  for (const edge of edges) {
+    const points = pointsOfPath(edge.querySelector('path').getAttribute('d'));
+    const joined = [edge.getAttribute('data-from'), edge.getAttribute('data-to')];
+    const under = boxes.filter((o) => !joined.includes(o.id)
+      && points.some((p) => p.x > o.x && p.x < o.x + 200 && p.y > o.y && p.y < o.y + 64));
+    assert.deepEqual(under.map((o) => o.id), [], joined.join(' to '));
+  }
+  instance.destroy();
+});
+
+test('a database is drawn level with the service that calls it, in the order of its callers', async () => {
+  const { root, instance } = await open(demoMap());
+  const rowOf = (id) => boxOf(nodeOf(root, id)).y;
+  assert.ok(rowOf('db:bookstore') < rowOf('db:orders'), 'silk-bookstore is above spring-orders');
+  assert.equal(rowOf('svc:load-gen'), rowOf('user'), 'the service the user calls sits on the row of the user');
+  assert.ok(rowOf('db:worker') > rowOf('db:orders'), 'batch-worker comes last, and so does its database');
+  instance.destroy();
+});
+
+/** Lays the panel out at a size and fires the window's resize. */
+function panelSize(root, width, height) {
+  const box = root.querySelector('.map-scroll');
+  Object.defineProperty(box, 'clientWidth', { value: width, configurable: true });
+  Object.defineProperty(box, 'clientHeight', { value: height, configurable: true });
+  resized();
+}
+
+const svgOf = (root) => root.querySelector('svg.map-svg');
+const sizeOf = (svg) => [Number(svg.getAttribute('width')), Number(svg.getAttribute('height'))];
+const naturalSize = (svg) => svg.getAttribute('viewBox').split(' ').slice(2).map(Number);
+const toggleOf = (root) => root.querySelector('.panel-actions .btn');
+
+test('the map fits its panel by default, keeping the shape of its viewBox', async () => {
+  const { root, instance } = await open(demoMap());
+  panelSize(root, 1022, 658);
+  const svg = svgOf(root);
+  const [width, height] = naturalSize(svg);
+  assert.equal(width, 1300, 'the drawing is wider than the panel');
+  assert.deepEqual(sizeOf(svg), [1022, Math.round((height * 1022) / 1300)]);
+  assert.equal(svg.style.minWidth, '1022px', 'the minimum width does not hold the fit back');
+  assert.equal(toggleOf(root).getAttribute('aria-pressed'), 'false');
+  instance.destroy();
+});
+
+test('the toggle draws the map at its natural size and back', async () => {
+  const { root, instance } = await open(demoMap());
+  panelSize(root, 1022, 658);
+  const svg = svgOf(root);
+  const toggle = toggleOf(root);
+  assert.equal(toggle.textContent, 'Natural size');
+  toggle.click();
+  assert.equal(toggle.getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(sizeOf(svg), naturalSize(svg));
+  assert.equal(svg.style.minWidth, '1300px', 'columns × 260');
+  panelSize(root, 800, 600);
+  assert.deepEqual(sizeOf(svg), naturalSize(svg), 'a resize keeps the choice');
+  toggle.click();
+  assert.equal(toggle.getAttribute('aria-pressed'), 'false');
+  assert.equal(sizeOf(svg)[0], 975, 'fitted again, and held at the legible scale');
+  instance.destroy();
+});
+
+test('a resize fits the map again, and a narrow panel scrolls at a legible scale', async () => {
+  const { root, instance } = await open(demoMap());
+  const svg = svgOf(root);
+  panelSize(root, 1182, 758);
+  assert.equal(sizeOf(svg)[0], 1182);
+  panelSize(root, 364, 702);
+  assert.equal(sizeOf(svg)[0], 975, 'three quarters of 1300, wider than the panel');
+  assert.equal(svg.style.minWidth, '975px', 'so the panel scrolls rather than squeezing the drawing');
+  instance.destroy();
+});
+
+test('a map that fits at its natural size is not scaled up and offers no toggle', async () => {
+  const { root, instance } = await open();
+  panelSize(root, 1600, 900);
+  const svg = svgOf(root);
+  assert.deepEqual(sizeOf(svg), naturalSize(svg));
+  assert.equal(toggleOf(root).hidden, true);
+  panelSize(root, 500, 300);
+  assert.equal(toggleOf(root).hidden, false, 'a narrower panel gives it something to do');
+  instance.destroy();
+});
+
+test('Live keeps the layout and the size, and renumbers what it drew', async () => {
+  const map = demoMap();
+  const { root, instance } = await open(map);
+  panelSize(root, 1022, 658);
+  const svg = svgOf(root);
+  const before = root.querySelectorAll('g.map-node').map((g) => g.getAttribute('transform'));
+  const size = sizeOf(svg);
+  answer = {
+    ...map,
+    nodes: [...map.nodes].reverse(),
+    edges: map.edges.map((e) => ({ ...e, calls: e.calls + 7 })).reverse(),
+  };
+  await instance.refresh();
+  await settle();
+  assert.equal(svgOf(root), svg, 'the same drawing, not a new one');
+  assert.deepEqual(root.querySelectorAll('g.map-node').map((g) => g.getAttribute('transform')), before);
+  assert.deepEqual(sizeOf(svg), size);
+  assert.match(edgeTitleOf(root, 'user', 'svc:load-gen'), /^10 calls/);
+  instance.destroy();
+});
+
+test('with nothing drawn the toggle is gone and a resize leaves the page alone', async () => {
+  const { root, instance } = await open({ window: MAP.window, nodes: MAP.nodes, edges: [] });
+  assert.equal(svgOf(root), null);
+  assert.equal(toggleOf(root).hidden, true);
+  panelSize(root, 800, 600);
+  answer = demoMap();
+  await instance.refresh();
+  await settle();
+  assert.equal(toggleOf(root).hidden, false);
+  assert.ok(svgOf(root));
+  answer = { window: MAP.window, nodes: [], edges: [] };
+  await instance.refresh();
+  await settle();
+  assert.equal(toggleOf(root).hidden, true, 'and it leaves with the drawing');
+  panelSize(root, 400, 300);
+  instance.destroy();
+});
 
 test('the Clients node\'s drawer gives the requests its node line counts and the services they reach', async () => {
   const books = { ...MAP.nodes[1], id: 'svc:books', name: 'books', requests: 159 };
