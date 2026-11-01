@@ -18,9 +18,11 @@ function verdictChip(verdict) {
   return chip(v, { class: 'verdict verdict-' + v });
 }
 
-/** `before → after`, with `—` for the side that has no data. */
-function beforeAfterCell(before, after, format) {
+/** `before → after`, with `—` for the side that has no data; a `new` or `gone` row prints its one side alone. */
+function beforeAfterCell(before, after, format, verdict) {
   const fmt = (v) => (v === null || v === undefined ? '—' : format(v));
+  if (verdict === 'new') return h('span.ba', h('span.ba-after', fmt(after)));
+  if (verdict === 'gone') return h('span.ba', h('span.ba-before', fmt(before)));
   return h('span.ba',
     h('span.ba-before', fmt(before)),
     h('span.ba-arrow', '→'),
@@ -31,7 +33,7 @@ function beforeAfterCell(before, after, format) {
 function sidesColumn(key, label, format) {
   const sideValue = (side) => (side ? side[key] : null);
   // Narrow enough for the tables to fit 1280 px: a pair that does not fit wraps its after value.
-  return { key, label, align: 'right', width: '86px', render: (r) => beforeAfterCell(sideValue(r.before), sideValue(r.after), format) };
+  return { key, label, align: 'right', width: '86px', render: (r) => beforeAfterCell(sideValue(r.before), sideValue(r.after), format, r.verdict) };
 }
 
 /** More than a fifth of where it was and at least 10 ms: Compare.java's bounds for a p95. */
@@ -235,7 +237,7 @@ export function render(root, ctx) {
     errorTypeColumn({ width: '220px' }),
     messageColumn(160),
     serviceColumn('130px'),
-    { key: 'count', label: 'Count', align: 'right', width: '110px', render: (r) => beforeAfterCell(r.before, r.after, count) },
+    { key: 'count', label: 'Count', align: 'right', width: '110px', render: (r) => beforeAfterCell(r.before, r.after, count, r.verdict) },
   ];
 
   const nodes = {};

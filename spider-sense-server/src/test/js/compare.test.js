@@ -310,6 +310,67 @@ test('20 requests on a side are enough to judge, and 19 are not', async () => {
   short.instance.destroy();
 });
 
+// --- a row with one side (pages.adoc#compare) -----------------------------------------------
+
+const endpointSide = { calls: 67, errors: 4, p50Ms: 12.8, p95Ms: 20, maxMs: 30, dbCallsPerRequest: 1.5, dbMsPerRequest: 2 };
+const endpointRow = (id, verdict, before, after) => ({ endpointId: id, service: 's', name: 'GET /' + id, verdict, before, after });
+const querySide = { calls: 8, callsPerRequest: 0.5, p95Ms: 3, totalMs: 40 };
+const queryRow = (id, verdict, before, after) => ({ queryId: id, service: 's', statement: 'SELECT ' + id, statementCut: false, verdict, before, after });
+const errorRow = (id, verdict, before, after) => ({ errorId: id, service: 's', type: 'E', message: id, verdict, before, after });
+
+/** The `before → after` cells of the row that shows `name`, as they read. */
+function cellsOf(root, name) {
+  const row = root.querySelectorAll('tbody tr').find((tr) => tr.textContent.includes(name));
+  return row.querySelectorAll('.ba').map((cell) => cell.textContent);
+}
+
+async function openRows(rows) {
+  server.rows = rows;
+  const opened = await openWindows(bounds(1000, 2000, 3000), { before: plenty, after: plenty });
+  server.rows = {};
+  return opened;
+}
+
+test('a new row prints its after side alone, in every cell and with no arrow', async () => {
+  const { root, instance } = await openRows({ endpoints: [endpointRow('a', 'new', null, endpointSide)] });
+  assert.deepEqual(cellsOf(root, 'GET /a'), ['67', '4', '12.8 ms', '20.0 ms', '30.0 ms', '1.50', '2.0 ms']);
+  assert.equal(root.querySelector('tbody tr .ba-arrow'), null);
+  instance.destroy();
+});
+
+test('a gone row prints its before side alone', async () => {
+  const { root, instance } = await openRows({ queries: [queryRow('q', 'gone', querySide, null)] });
+  assert.deepEqual(cellsOf(root, 'SELECT q'), ['8', '0.50', '3.0 ms', '40.0 ms']);
+  assert.ok(root.querySelector('tbody tr .ba-before'));
+  assert.equal(root.querySelector('tbody tr .ba-after'), null);
+  instance.destroy();
+});
+
+test('a new or gone error prints its one count, the API\'s 0 of the other side left out', async () => {
+  const { root, instance } = await openRows({ errors: [errorRow('fresh', 'new', 0, 3), errorRow('fixed', 'gone', 5, 0)] });
+  assert.deepEqual(cellsOf(root, 'fresh'), ['3']);
+  assert.deepEqual(cellsOf(root, 'fixed'), ['5']);
+  instance.destroy();
+});
+
+test('a row with two sides keeps the pair, and a dash for a value one side lacks', async () => {
+  const { root, instance } = await openRows({
+    endpoints: [endpointRow('a', 'same', endpointSide, { ...endpointSide, calls: 70 })],
+    queries: [queryRow('q', 'same', { ...querySide, callsPerRequest: null }, querySide)],
+    errors: [errorRow('kept', 'worse', 1, 2)],
+  });
+  assert.equal(cellsOf(root, 'GET /a')[0], '67→70');
+  assert.equal(cellsOf(root, 'SELECT q')[1], '—→0.50');
+  assert.deepEqual(cellsOf(root, 'kept'), ['1→2']);
+  instance.destroy();
+});
+
+test('a new row whose one side has no value reads a dash alone', async () => {
+  const { root, instance } = await openRows({ queries: [queryRow('q', 'new', null, { ...querySide, callsPerRequest: null })] });
+  assert.equal(cellsOf(root, 'SELECT q')[1], '—');
+  instance.destroy();
+});
+
 test('the tables keep the API\'s verdicts, whatever the size of a side', async () => {
   const side = { calls: 4, errors: 0, p50Ms: 1, p95Ms: 2, maxMs: 3, dbCallsPerRequest: 1, dbMsPerRequest: 1 };
   server.rows = { endpoints: [{ endpointId: 'e1', service: 's', name: 'GET /a', verdict: 'worse', before: side, after: { ...side, errors: 1 } }] };
