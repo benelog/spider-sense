@@ -236,6 +236,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .link-btn.danger:hover { color: var(--err-text); }
 /* The foot's two actions: words in the wide sidebar, icons with a title in the collapsed one. */
 .foot-action .icon { display: none; }
+/* The theme toggle comes here below 720 px, where the top bar has no room for it. */
+.side-foot .foot-theme { display: none; }
 
 #content { flex: 1; min-width: 0; margin-left: var(--side); display: flex; flex-direction: column; }
 /* the drawer sits beside the content on a wide screen, over it on a narrow one */
@@ -997,7 +999,7 @@ kbd {
 
 @media (max-width: 720px) {
   .panel-head .panel-actions .muted { display: none; }
-  #sidebar { transform: translateX(-100%); transition: transform 160ms ease; width: 220px; }
+  #sidebar { transform: translateX(-100%); transition: transform 160ms ease; width: 220px; overflow-y: auto; }
   body.nav-open #sidebar { transform: none; }
   :root { --side: 0px; }
   .brand-name, #nav a span, .side-foot .meta, .foot-action span, .tingle-link span:not(.badge) { display: initial; }
@@ -1012,7 +1014,9 @@ kbd {
   /* What starts at the left edge clears the menu button; the editor choice is for a desk, not a phone. */
   #topbar, .snapshot-note { padding-left: 52px; }
   .top-tools .field:has(#editor-select) { display: none; }
-  #page-title { min-width: 48px; font-size: 14px; }
+  .side-foot .foot-theme { display: block; }
+  #theme-toggle { display: none; }
+  #page-title { min-width: 72px; font-size: 14px; }
   #main { padding: 12px; }
   .hist { padding: 10px; gap: 5px; }
   .hist-label { font-size: 9.5px; }
@@ -1022,7 +1026,14 @@ kbd {
   .rate-readout { display: none; }
 }
 
+/* With Live off the top bar holds one more control: the time alone, and on a phone the title gives way too. */
+@media (max-width: 520px) { .as-of-word { display: none; } }
+@media (max-width: 440px) { body:not(.is-live) #page-title { min-width: 40px; } }
+
 @media (max-width: 420px) {
+  #topbar { gap: 8px; padding-right: 10px; }
+  .top-tools { gap: 4px; }
+  .top-tools > .as-of { flex: 0 1 auto; min-width: 53px; padding: 4px 0; overflow: hidden; text-overflow: ellipsis; }
   .top-tools select { max-width: 100px; }
   .cmp-bar { display: grid; grid-template-columns: minmax(0, 1fr); }
   .cmp-bar label { display: grid; grid-template-columns: 52px minmax(0, 1fr); align-items: center; }

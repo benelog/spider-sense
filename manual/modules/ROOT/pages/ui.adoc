@@ -72,7 +72,7 @@ The palette uses the same tokens as the Spider Silk badges, extended for a dark 
 |===
 
 Dark is the default.
-`prefers-color-scheme: light` switches to the light palette, and so does a toggle in the top bar, which is persisted in `localStorage`.
+`prefers-color-scheme: light` switches to the light palette, and so does a toggle in the top bar, or in the sidebar's foot below 720 px, which is persisted in `localStorage`.
 A browser that refuses the storage starts on the default and keeps a toggle until the page is reloaded.
 Each palette sets the CSS `color-scheme` too, so the parts the browser draws itself, a select's list, the scrollbars and a number field's spinners, follow the toggle rather than the system.
 A scrollbar is thin on everything that scrolls, the window included, with a transparent track.
@@ -214,7 +214,7 @@ A press writes both, and every internal link carries what the hash says.
 While the tab is hidden no refresh runs, and when it shows again one runs at once, so a Live left on behind other tabs asks nothing.
 The server's `stats` event (xref:api.adoc#events[Events]) drives a "spans/s" readout beside the toggle.
 With Live off the readout goes, and `as of 10:12:03` sits beside the time range in `--text-muted`: the moment the data on screen was asked for, updated by every load.
-It is a button that reads the page's data again, on every page, the ones a Live refresh asks only for what is new too.
+It is a button that reads the page's data again, in full, on every page.
 Every `tingle` event reaches the badge on the sidebar's `tingles` entry (<<tingle-badge,The tingle badge>>).
 It folds into the Overview feed without a refetch, unless the top bar names another service.
 
@@ -386,7 +386,9 @@ A feed gives the relative time, "12 s ago", a table the absolute one, and a tool
 The whole UI works at 360 px wide: a table scrolls horizontally inside its panel, the charts shrink, and the drawer becomes a full-screen sheet.
 The page itself never scrolls sideways.
 The Findings table is the exception that does not scroll: below 720 px its rows read as the Overview's finding rows (xref:pages.adoc#findings[Findings]).
-Below 720 px the sidebar sits behind a menu button at the top left, and the top bar and the recording's note start to the right of it; the top bar drops the editor select, and its other selects narrow before anything leaves the page.
+Below 720 px the sidebar sits behind a menu button at the top left, and the top bar and the recording's note start to the right of it; the top bar drops the editor select, the theme toggle moves to the sidebar's foot, and the other selects narrow before anything leaves the page.
+The title takes what the controls leave, whatever its length.
+With Live off and below 520 px, `as of` gives the time alone.
 Below 420 px the waterfall's name column narrows, so the timeline still fits.
 
 Every table fits its panel at 1280 px and wider, under a 15 px page scrollbar too, so every column is on screen without scrolling.

@@ -639,6 +639,22 @@ test('a recording has no Live: L does nothing, live= leaves the hash, and the ke
   stored.clear();
 });
 
+test('the sidebar foot holds a theme toggle too, for below 720 px, and the two say the same (ui.adoc#narrow-screens)', () => {
+  const top = document.getElementById('theme-toggle');
+  const foot = document.getElementById('foot-theme-toggle');
+  const icon = (btn) => btn.querySelector('use').getAttribute('href');
+  const was = document.documentElement.dataset.theme;
+  foot.click();
+  assert.notEqual(document.documentElement.dataset.theme, was);
+  const label = foot.querySelector('span').textContent;
+  assert.equal(top.getAttribute('aria-label'), label);
+  assert.equal(icon(top), icon(foot));
+  top.click();
+  assert.notEqual(foot.querySelector('span').textContent, label, 'a press on either tells both');
+  assert.equal(icon(top), icon(foot));
+  stored.clear();
+});
+
 test('the Mark button carries its word, which the stylesheet shows from 1100 px up (ui.adoc#top-bar)', () => {
   const mark = document.getElementById('mark-btn');
   assert.equal(mark.textContent.trim(), 'Mark');

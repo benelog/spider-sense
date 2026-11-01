@@ -93,11 +93,11 @@ function isDark(theme) {
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme || '';
   const dark = isDark(theme);
-  const btn = shell.themeToggle;
-  if (btn) {
-    btn.setAttribute('aria-label', dark ? 'Switch to light theme' : 'Switch to dark theme');
-    btn.querySelector('use').setAttribute('href', dark ? '#i-sun' : '#i-moon');
-  }
+  const label = dark ? 'Switch to light theme' : 'Switch to dark theme';
+  // The stylesheet shows one of the two: the top bar's, or below 720 px the sidebar foot's.
+  shell.themeToggle.setAttribute('aria-label', label);
+  shell.footTheme.querySelector('span').textContent = label;
+  for (const btn of [shell.themeToggle, shell.footTheme]) btn.querySelector('use').setAttribute('href', dark ? '#i-sun' : '#i-moon');
   ui.readSeriesColors();
   retheme();
 }
@@ -139,7 +139,7 @@ let asOf = null;
 /** With Live off, the instant the page on screen asked for its data, as a button that asks again. */
 function paintAsOf() {
   shell.asOf.hidden = state.live || state.recording || asOf === null;
-  if (asOf !== null) shell.asOf.textContent = 'as of ' + fmt.time(asOf);
+  if (asOf !== null) fill(shell.asOf, h('span.as-of-word', 'as of '), fmt.time(asOf));
 }
 
 // --- top bar -------------------------------------------------------------
@@ -606,6 +606,7 @@ async function boot() {
     liveToggle: document.getElementById('live-toggle'),
     asOf: document.getElementById('as-of'),
     themeToggle: document.getElementById('theme-toggle'),
+    footTheme: document.getElementById('foot-theme-toggle'),
     rateReadout: document.getElementById('rate-readout'),
     tingleBadge: document.getElementById('tingle-badge'),
     markBtn: document.getElementById('mark-btn'),
@@ -627,6 +628,7 @@ async function boot() {
     shell.main.setAttribute('aria-busy', String(busy));
   });
   shell.themeToggle.addEventListener('click', toggleTheme);
+  shell.footTheme.addEventListener('click', toggleTheme);
   shell.serviceSelect.addEventListener('change', () => chooseService(shell.serviceSelect.value));
   shell.rangeSelect.addEventListener('change', () => router.setQuery({ range: shell.rangeSelect.value }, { defaults: { range: DEFAULT_RANGE } }));
   shell.liveToggle.addEventListener('click', toggleLive);
