@@ -381,7 +381,8 @@ export function render(root, ctx) {
     logsLink.href = to.href;
     logsLink.dataset.carry = to.dataset.carry;
     const columns = [
-      { key: 'offset', label: 'Offset', align: 'right', sortable: false, width: '80px', render: (l) => h('span.mono.muted', offset(l.at - t0)) },
+      // The width holds the button that opens a row and the offset.
+      { key: 'offset', label: 'Offset', align: 'right', sortable: false, width: '98px', render: (l) => h('span.mono.muted', offset(l.at - t0)) },
       { key: 'severity', label: 'Level', sortable: false, width: '68px', render: (l) => severityChip(l.severity) },
       loggerColumn('180px', 24),
       { key: 'body', label: 'Message', sortable: false, cls: 'wide', render: (l) => h('span.log-body', l.body) },
@@ -392,6 +393,7 @@ export function render(root, ctx) {
       // A row opens to its attributes and the exception it carries, as on the Logs page.
       detail: detailOf,
       detailClass: 'log-detail',
+      detailLabel: (l) => 'Details of the record at ' + offset(l.at - t0),
       expanded: openLogs,
       empty: 'No log carries this trace id.',
     }), columns));

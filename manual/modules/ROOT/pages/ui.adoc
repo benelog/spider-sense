@@ -340,6 +340,7 @@ The one exception is the service filter on a page of one service, which leaves t
 Every list re-renders in place when Live refreshes it, without losing the scroll position or the selection.
 A table row keeps every cell whose content did not change, so a focused link or selected text in it stays.
 A cell that changed is replaced, and the focus it held moves to the same place in the new cell.
+A row that changes place, as a finding does when its rank moves, keeps the focus it holds.
 A select's options, such as the Compare page's marks or the Traces page's endpoints, are rebuilt only when they changed, since a browser closes an open list whose options change.
 A page paints only the answer to the newest of its requests: an older range, filter or page that answers last is dropped, so a slow `all` never overwrites the `5m` asked after it, and a *Load more* still pending when the filter changes adds nothing to the new list.
 A Live tick that comes while a load of the page has not answered yet leaves that load alone, so a slow answer, such as the findings over a long window, is not asked for again behind itself.
@@ -440,6 +441,10 @@ An opacity under 1 fades only what holds no text: a hidden series' swatch, an ac
 A chart writes the text on its canvas in the text tokens too: an axis drawn in a colour, such as the `--accent` p95 axis, writes its values and its label in that colour's text token, or in `--text-muted` when the colour has none.
 
 A clickable table row takes the focus, and Enter or Space on the row does what a click does.
+A row that opens a detail row holds a disclosure button at the start of its first cell, on Findings, on Logs and in a trace's logs.
+The button states `aria-expanded`, and `aria-controls` while the detail row exists, since ARIA defines neither on a row outside a `treegrid`.
+The button is that row's stop in the tab order, so the keyboard meets one stop per row, the one that says whether it is open.
+The row itself takes the focus only from a click.
 Enter on a link or a button inside the row belongs to that control: the link opens, and the row does not act.
 Below 720 px the Findings table is no longer displayed as a table, so its header is hidden from sight only, and every element states its role (`table`, `rowgroup`, `row`, `columnheader`, `cell`), so a screen reader still names the column of a cell such as `ongoing`.
 A drawer takes the focus when it opens, and closing it gives the focus back to the row that opened it, unless the person has moved the focus elsewhere in the meantime.

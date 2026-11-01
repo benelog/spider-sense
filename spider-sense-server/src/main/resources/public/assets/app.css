@@ -395,6 +395,9 @@ a.stat-link:focus-visible, a.hist-link:focus-visible { outline: 2px solid var(--
 .table tbody tr.is-slow td:first-child { box-shadow: inset 2px 0 0 var(--warn); }
 .table tbody tr.selected { background: var(--accent-soft); }
 .table .empty-row td { padding: 18px 10px; text-align: center; }
+/* What opens a row's detail, first in its first cell, and on the left there whichever way the cell
+   aligns, so the column of them stays straight. The header's label starts where the text does. */
+.row-toggle { float: left; margin: 1px 4px 0 0; }
 .table th.wide, .table td.wide { width: 40%; min-width: 320px; }
 .table td:not(.wide) { white-space: nowrap; }
 .table td.wide { max-width: 0; }
@@ -911,8 +914,8 @@ tr.is-acked:not(:hover) .sev-dot, tr.is-acked:not(:hover) .dot { opacity: 0.55; 
 
 /*
  * Below 720 px a row reads as the Overview's finding row (pages.adoc#findings). It is the same table
- * with its cells laid out again: the dot and the position in a margin of their own, beside the
- * chips, the title and the impact. No column is left for the header to name on screen, so it goes
+ * with its cells laid out again: the dot, the position and the chevron in a margin of their own,
+ * beside the chips, the title and the impact. No column is left for the header to name on screen, so it goes
  * out of sight as .sr-only does, and stays for a screen reader to name each cell.
  */
 @media (max-width: 720px) {
@@ -936,7 +939,11 @@ tr.is-acked:not(:hover) .sev-dot, tr.is-acked:not(:hover) .dot { opacity: 0.55; 
   .f-table td.f-c-kind { order: 3; }
   .f-table td.f-c-service { order: 4; }
   .f-table td.f-c-service .chip { max-width: 100%; overflow: hidden; }
-  .f-table tbody tr.clickable td.f-c-rank { position: absolute; left: 8px; top: 33px; width: 20px; text-align: center; font-size: 10.5px; }
+  .f-table tbody tr.clickable td.f-c-rank {
+    position: absolute; left: 8px; top: 33px; width: 20px; padding: 0; overflow: visible; font-size: 10.5px;
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+  }
+  .f-table .row-toggle { float: none; margin: 0; order: 1; }
   .f-table td.f-c-title { order: 5; flex: 0 0 100%; font-size: 12.5px; font-weight: 600; }
   .f-table td.f-c-title .cell-ellipsis { white-space: normal; overflow-wrap: anywhere; }
   .f-table td.f-c-impact { order: 6; flex: 0 0 100%; text-align: left; }
@@ -1065,6 +1072,7 @@ kbd {
 .table-fit .table th .th-btn, .table-fit .table th:not(.sortable) { padding-left: 6px; padding-right: 6px; }
 .table-fit .table td:first-child, .table-fit .table th:first-child:not(.sortable), .table-fit .table th:first-child .th-btn { padding-left: 10px; }
 .table-fit .table td:last-child, .table-fit .table th:last-child:not(.sortable), .table-fit .table th:last-child .th-btn { padding-right: 10px; }
+.table-fit .table th.th-toggled:first-child:not(.sortable) { padding-left: 28px; }
 .table-fit .table td > * { max-width: 100%; }
 .table-fit .ba { flex-wrap: wrap; justify-content: flex-end; white-space: normal; row-gap: 0; }
 .table-fit .ba > span { white-space: nowrap; }

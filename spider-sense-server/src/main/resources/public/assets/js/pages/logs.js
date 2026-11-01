@@ -74,7 +74,8 @@ export function render(root, ctx) {
     body, foot));
 
   const columns = [
-    { key: 'at', label: 'Time', sortable: false, width: '96px', render: (log) => h('span.mono', { title: bothTimes(log.at) }, timeMs(log.at)) },
+    // The width holds the button that opens a row and the time to the millisecond.
+    { key: 'at', label: 'Time', sortable: false, width: '114px', render: (log) => h('span.mono', { title: bothTimes(log.at) }, timeMs(log.at)) },
     { key: 'severity', label: 'Level', sortable: false, width: '58px', render: (log) => severityChip(log.severity) },
     { key: 'service', label: 'Service', sortable: false, width: '130px', render: (log) => serviceChip(log.service) },
     loggerColumn('170px', 23),
@@ -94,6 +95,7 @@ export function render(root, ctx) {
         rowKey: (log) => String(log.id),
         detail: detailOf,
         detailClass: 'log-detail',
+        detailLabel: (log) => 'Details of the record at ' + timeMs(log.at),
         expanded,
         empty: 'No log in this window.',
       });

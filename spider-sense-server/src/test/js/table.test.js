@@ -93,16 +93,100 @@ test('a detail row opens and closes under its row, by click and by keyboard', ()
     rows: [{ id: 1, name: 'A' }, { id: 2, name: 'B' }],
   });
   let rows = rowsOf(node);
-  assert.equal(rows[0].getAttribute('aria-expanded'), 'false');
   rows[0].dispatch('keydown', { key: 'Enter' });
   rows = rowsOf(node);
   assert.deepEqual(rows.map((r) => r.textContent), ['A1', 'detail of A', 'B2']);
-  assert.equal(rows[0].getAttribute('aria-expanded'), 'true');
   assert.equal(rows[1].className, 'log-detail');
   assert.equal(rows[1].all('td')[0].getAttribute('colspan'), '2');
   assert.deepEqual([...expanded], ['1']);
   rows[0].click();
   assert.deepEqual(rowsOf(node).map((r) => r.textContent), ['A1', 'B2']);
+});
+
+const toggleOf = (row) => row.all('td')[0].children[0];
+
+test('a row with a detail says its state on a button in its first cell, not on the row (ui.adoc#accessibility)', () => {
+  const node = table(columns, {
+    rowKey: (r) => r.id, detail: (r) => 'detail of ' + r.name, detailLabel: (r) => 'Details of ' + r.name,
+    rows: [{ id: 'a b', name: 'A' }, { id: 'c', name: 'B' }],
+  });
+  const [row] = rowsOf(node);
+  const button = toggleOf(row);
+  assert.equal(row.hasAttribute('aria-expanded'), false, 'ARIA defines it on a row only in a treegrid');
+  assert.equal(button.tagName, 'BUTTON');
+  assert.equal(button.getAttribute('type'), 'button');
+  assert.equal(button.getAttribute('aria-label'), 'Details of A');
+  assert.equal(button.getAttribute('aria-expanded'), 'false');
+  assert.equal(button.hasAttribute('aria-controls'), false, 'a closed row has no detail row to point at');
+  button.click();
+  const [open, detail] = rowsOf(node);
+  assert.equal(toggleOf(open).getAttribute('aria-expanded'), 'true');
+  assert.ok(detail.id, 'the detail row has an id');
+  assert.doesNotMatch(detail.id, /\s/, 'whatever the key holds: aria-controls is a list of ids');
+  assert.equal(toggleOf(open).getAttribute('aria-controls'), detail.id);
+  toggleOf(open).click();
+  assert.equal(rowsOf(node).length, 2);
+  assert.equal(toggleOf(rowsOf(node)[0]).getAttribute('aria-expanded'), 'false');
+  assert.equal(toggleOf(rowsOf(node)[0]).hasAttribute('aria-controls'), false, 'and goes with the detail row');
+});
+
+test('the detail rows of two tables have ids of their own, and a row keeps its id as it opens again', () => {
+  const twoTables = [1, 2].map(() => table(columns, { rowKey: (r) => r.id, detail: () => 'detail', rows: [{ id: 'a', name: 'A' }] }));
+  const ids = twoTables.map((node) => { rowsOf(node)[0].click(); return rowsOf(node)[1].id; });
+  assert.notEqual(ids[0], ids[1]);
+  rowsOf(twoTables[0])[0].click();
+  rowsOf(twoTables[0])[0].click();
+  assert.equal(rowsOf(twoTables[0])[1].id, ids[0]);
+});
+
+test('a press on the button opens the row once, by click or by keyboard, and the row is one stop for the keyboard (ui.adoc#accessibility)', () => {
+  const expanded = new Set();
+  const node = table(columns, { rowKey: (r) => r.id, expanded, detail: (r) => 'detail of ' + r.name, rows: [{ id: 1, name: 'A' }] });
+  const [row] = rowsOf(node);
+  assert.equal(row.getAttribute('tabindex'), '-1', 'out of the tab order, and it still takes the focus from a click');
+  assert.ok(row.classList.contains('clickable'));
+  toggleOf(row).dispatch('keydown', { key: 'Enter' });
+  assert.deepEqual([...expanded], [], 'the key is the button\'s, whose click follows');
+  toggleOf(row).click();
+  assert.deepEqual([...expanded], ['1'], 'its click reaches the row too, and the row does not act on it');
+  row.click();
+  assert.deepEqual([...expanded], [], 'the row keeps its click');
+  row.dispatch('keydown', { key: ' ' });
+  assert.deepEqual([...expanded], ['1'], 'and its keys');
+});
+
+test('a row that navigates has no button and stays in the tab order', () => {
+  const node = table(columns, { rows: [{ name: 'A' }], onRowClick: () => {} });
+  assert.equal(rowsOf(node)[0].all('button').length, 0);
+  assert.equal(rowsOf(node)[0].getAttribute('tabindex'), '0');
+});
+
+test('a refresh keeps an open row open and the focus on its button, in a changed cell and at a new place (ui.adoc#live-refresh)', () => {
+  const ranked = [
+    { key: 'rank', label: '#', render: (r) => String(r.rank) },
+    { key: 'name', label: 'Name', render: (r) => r.name },
+  ];
+  const node = table(ranked, {
+    rowKey: (r) => r.id, detail: (r) => 'detail of ' + r.name,
+    rows: [{ id: 'a', name: 'A', rank: 1 }, { id: 'b', name: 'B', rank: 2 }],
+  });
+  const tbody = node.all('tbody')[0];
+  // A browser takes the focus off an element it moves.
+  const insertBefore = tbody.insertBefore;
+  tbody.insertBefore = function (child, ref) {
+    if (child.all('button').includes(document.activeElement)) document.activeElement = document.body;
+    return insertBefore.call(this, child, ref);
+  };
+  const open = (rows) => rows.find((r) => r.dataset.key === 'b');
+  toggleOf(open(rowsOf(node))).click();
+  toggleOf(open(rowsOf(node))).focus();
+  node.setRows([{ id: 'a', name: 'A', rank: 1 }, { id: 'b', name: 'B', rank: 5 }]);
+  assert.equal(document.activeElement, toggleOf(open(rowsOf(node))), 'the same place in the new cell');
+  assert.equal(document.activeElement.getAttribute('aria-expanded'), 'true');
+  node.setRows([{ id: 'b', name: 'B', rank: 1 }, { id: 'a', name: 'A', rank: 2 }]);
+  assert.deepEqual(rowsOf(node).map((r) => r.textContent), ['1B', 'detail of B', '2A']);
+  assert.equal(document.activeElement, toggleOf(open(rowsOf(node))), 'and a row that moved keeps it');
+  assert.equal(document.activeElement.getAttribute('aria-controls'), rowsOf(node)[1].id);
 });
 
 test('an open detail row survives new rows and is rebuilt only when its key changes', () => {

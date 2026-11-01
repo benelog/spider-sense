@@ -245,7 +245,7 @@ test('an open row stays open across a filter that hides it and a Live refresh, b
   n1.click();
   assert.equal(root.querySelectorAll('tr.f-detail').length, 1, 'back, and still open');
   assert.equal(rowsOf(root)[3].children[5].textContent, 'Finding c');
-  assert.equal(rowsOf(root)[3].getAttribute('aria-expanded'), 'true', 'the same finding, by its id, at its new place');
+  assert.equal(rowsOf(root)[3].querySelector('button').getAttribute('aria-expanded'), 'true', 'the same finding, by its id, at its new place');
   instance.destroy();
 });
 

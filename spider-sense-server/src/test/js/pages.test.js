@@ -81,7 +81,8 @@ test('Enter opens a log row and Space a finding (ui.adoc#accessibility)', async 
   const row = logs.root.querySelector('tbody tr');
   row.dispatch('keydown', { key: 'Enter' });
   assert.equal(logs.root.querySelectorAll('tr.log-detail').length, 1);
-  assert.equal(row.getAttribute('aria-expanded'), 'true');
+  assert.equal(row.querySelector('button').getAttribute('aria-expanded'), 'true');
+  assert.match(row.querySelector('button').getAttribute('aria-label'), /^Details of the record at /);
   logs.instance.destroy();
 
   const findings = await visit('findings');

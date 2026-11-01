@@ -491,7 +491,8 @@ export function render(root, ctx) {
   }
 
   const columns = [
-    { key: 'n', label: '#', sortable: false, width: '36px', cls: 'f-c-rank', render: (f) => h('span.muted', String(ranks.get(f.id))) },
+    // The width holds the button that opens a row and a position of 100, the most the page asks for.
+    { key: 'n', label: '#', sortable: false, width: '56px', cls: 'f-c-rank', render: (f) => h('span.muted', String(ranks.get(f.id))) },
     { key: 'severity', label: 'Severity', sortable: false, width: '96px', cls: 'f-c-severity', render: (f) => severityCell(f) },
     { key: 'state', label: 'State', sortable: false, width: '96px', cls: 'f-c-state', render: (f) => stateChip(f.state) },
     { key: 'kind', label: 'Kind', sortable: false, width: '112px', cls: 'f-c-kind', render: (f) => kindChip(f.kind) },
@@ -518,6 +519,7 @@ export function render(root, ctx) {
         detail: (f) => evidence(f, loader.load, () => listWindow),
         detailKey: evidenceSignature,
         detailClass: 'f-detail',
+        detailLabel: (f) => 'Evidence for ' + f.title,
         expanded,
         roles: true,
         empty: () => (rows.length

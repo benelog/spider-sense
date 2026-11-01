@@ -328,12 +328,20 @@ export function renderList(container, items, { key, create, update, enter } = {}
       update(node, item, index);
     }
     const next = prev ? prev.nextSibling : container.firstChild;
-    if (node !== next) container.insertBefore(node, next);
+    if (node !== next) moveKeepingFocus(container, node, next);
     if (isNew && enter) enter(node, item, index);
     prev = node;
   });
   for (const [k, node] of existing) if (!seen.has(k)) node.remove();
   return container;
+}
+
+/** Puts `node` before `next`: a browser takes the focus off an element it moves, so it goes back. */
+function moveKeepingFocus(container, node, next) {
+  const active = document.activeElement;
+  const held = active && within(node, active);
+  container.insertBefore(node, next);
+  if (held && document.activeElement !== active) active.focus({ preventScroll: true });
 }
 
 /**
@@ -407,20 +415,25 @@ export function topBarHeight() {
 
 // --- tables -------------------------------------------------------------
 
+let detailSerial = 0;
+
 /**
  * columns: [{ key, label, align, width, sortable, sortKey, render(row, index), title(row), cls }]
  * opts: { rows, sort: {key, dir}, onSort(key), onRowClick(row), rowKey(row), rowClass(row), empty,
- *         detail(row), expanded, detailKey(row), detailClass, roles }
+ *         detail(row), expanded, detailKey(row), detailClass, detailLabel(row), roles }
  *
  * The node it returns keeps the options: `node.setRows(rows)` renders new rows into the same
  * table, reusing each row by its key and each cell that did not change, so a Live refresh keeps
  * the scroll position, the focus and a text selection (ui.adoc#live-refresh). `empty` is the
  * sentence of an empty table, or a function returning it.
  *
- * With `detail`, a row opens and closes a detail row under it on a click, Enter or Space;
- * `expanded` is the set of the open rows' keys, which the caller may share. An open detail row
- * is built once and left alone by later rows, unless its `detailKey` changed; then it is built
- * anew, and the parts of it that did not change stay.
+ * With `detail`, a row opens and closes a detail row under it on a click, Enter or Space. A
+ * disclosure button at the start of its first cell does the same and carries the state, since
+ * ARIA defines `aria-expanded` on a row only in a treegrid (ui.adoc#accessibility). `detailLabel`
+ * names that button, and the first column's width has to leave it room. `expanded` is the set of
+ * the open rows' keys, which the caller may share. An open detail row is built once and left alone
+ * by later rows, unless its `detailKey` changed; then it is built anew, and the parts of it that
+ * did not change stay.
  *
  * With `roles`, every element states its table role, for a table a stylesheet lays out as
  * something else: some browsers drop the roles of what is no longer displayed as a table
@@ -438,7 +451,8 @@ export function table(columns, opts = {}) {
     const tr = h('tr', { role: role('row') });
     for (const col of columns) {
       const th = h('th', {
-        class: [alignClass(col), col.sortable !== false && opts.onSort ? 'sortable' : null].filter(Boolean).join(' ') || null,
+        class: [alignClass(col), col.sortable !== false && opts.onSort ? 'sortable' : null,
+          opts.detail && col === columns[0] ? 'th-toggled' : null].filter(Boolean).join(' ') || null,
         style: col.width ? { width: col.width } : null,
         scope: 'col',
         role: role('columnheader'),
@@ -478,11 +492,31 @@ export function table(columns, opts = {}) {
   }
   const activate = opts.onRowClick || (opts.detail ? toggle : null);
 
+  // A key can hold what an id cannot, so an open row's detail row has a number for its id.
+  const detailIds = new Map();
+  const detailId = (key) => {
+    if (!detailIds.has(key)) detailIds.set(key, 'row-detail-' + ++detailSerial);
+    return detailIds.get(key);
+  };
+
+  /** The button that opens a row. A closed row has no detail row, so nothing for it to control. */
+  function disclosure(row, i, key) {
+    const open = expanded.has(key);
+    return h('button.wf-toggle.row-toggle', {
+      type: 'button',
+      'aria-expanded': String(open),
+      'aria-controls': open ? detailId(key) : null,
+      'aria-label': opts.detailLabel ? opts.detailLabel(row) : 'Details',
+      onclick: () => toggle(row, i),
+    }, icon('chevron'));
+  }
+
   function buildRow(row, i, key) {
     const tr = h('tr', {
       class: opts.rowClass ? opts.rowClass(row) : null,
-      tabindex: activate ? 0 : null,
-      'aria-expanded': opts.detail ? String(expanded.has(key)) : null,
+      // A row that only opens its detail leaves the tab order to its button, which does that and
+      // says so; it still takes the focus from a click, and answers Enter and Space then.
+      tabindex: activate ? (opts.onRowClick ? 0 : -1) : null,
       role: role('row'),
     });
     if (activate) {
@@ -501,6 +535,7 @@ export function table(columns, opts = {}) {
         title: col.title ? col.title(row) : null,
         role: role('cell'),
       });
+      if (opts.detail && col === columns[0]) td.appendChild(disclosure(row, i, key));
       const v = col.render(row, i);
       if (v !== null && v !== undefined) append(td, [v]);
       tr.appendChild(td);
@@ -528,7 +563,9 @@ export function table(columns, opts = {}) {
     renderList(tbody, items, {
       key: (item) => item.key,
       create: (item) => (item.detail
-        ? h('tr', { class: opts.detailClass || null, role: role('row'), dataset: { detail: detailKeyOf(item.row) } }, detailCell(item.row))
+        ? h('tr', {
+          id: detailId(keyOf(item.row, item.i)), class: opts.detailClass || null, role: role('row'), dataset: { detail: detailKeyOf(item.row) },
+        }, detailCell(item.row))
         : buildRow(item.row, item.i, item.key)),
       update: (node, item) => {
         if (item.detail) {
@@ -541,7 +578,6 @@ export function table(columns, opts = {}) {
         }
         const fresh = buildRow(item.row, item.i, item.key);
         node.className = fresh.className;
-        if (opts.detail) node.setAttribute('aria-expanded', fresh.getAttribute('aria-expanded'));
         // Only the cells that changed are replaced, so the focus and a selection in the rest stay.
         patchChildren(node, fresh);
         if (activate) { node.onclick = fresh.onclick; node.onkeydown = fresh.onkeydown; }
