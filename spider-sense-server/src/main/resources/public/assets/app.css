@@ -123,6 +123,12 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
+
+/* Thin bars in the palette on whatever scrolls, the window too: scrollbar-color inherits, and
+   scrollbar-width does not. The share of --text-muted is the least that keeps 3:1 on --bg,
+   --bg-panel and --bg-raised of both palettes (ui.adoc#palette). */
+:root { scrollbar-color: color-mix(in srgb, var(--text-muted) 75%, transparent) transparent; }
+* { scrollbar-width: thin; }
 /* hidden always hides: a class that sets display, such as .chip, must not bring the element back. */
 [hidden] { display: none !important; }
 
