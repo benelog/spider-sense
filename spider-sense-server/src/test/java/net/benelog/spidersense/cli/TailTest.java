@@ -267,7 +267,7 @@ class TailTest {
             exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
             exchange.getResponseHeaders().add(Version.HEADER, Version.CURRENT);
             exchange.sendResponseHeaders(200, 0);
-            exchange.getResponseBody().write(("event: stats\ndata: {\"traces\":3}\n\n").getBytes(UTF_8));
+            exchange.getResponseBody().write("event: stats\ndata: {\"traces\":3}\n\n".getBytes(UTF_8));
             exchange.getResponseBody().flush();
             if (!close) {
                 try {
