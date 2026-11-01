@@ -61,8 +61,14 @@ public final class Compare {
             @Nullable QuerySide before, @Nullable QuerySide after, String verdict) {
     }
 
+    /**
+     * One error group in the two windows.
+     *
+     * @param target the outbound HTTP call the group's occurrences mostly are, null for any other
+     *               group (api.adoc#error-group)
+     */
     public record ErrorDiff(String errorId, String service, @Nullable String type,
-            @Nullable String message, long before, long after, String verdict) {
+            @Nullable String message, @Nullable String target, long before, long after, String verdict) {
     }
 
     /** The whole answer of {@code GET /api/compare}. */
@@ -91,15 +97,15 @@ public final class Compare {
     }
 
     private Snapshot snapshot(Window window, @Nullable String service) {
-        // The aggregates alone: a verdict reads neither the status codes, nor the callers
-        // and the schema block of a query, nor where an error occurred.
+        // The aggregates, and the call an error group is, which names its row: a verdict reads
+        // neither the status codes, nor the callers and the schema block of a query, nor where
+        // an error occurred.
         return new Snapshot(window, queries.totals(window, service),
                 index(queries.endpointsWithoutStatusCodes(window, service), Stats.EndpointStats::endpointId),
                 queries.databaseWork(window, service),
                 index(queries.queryGroups(window, service, "total", Queries.ALL_GROUPS, null),
                         Stats.QueryStats::queryId),
-                index(queries.errorGroups(window, service, Queries.ALL_GROUPS, null),
-                        Stats.ErrorGroup::errorId));
+                index(queries.errorGroupsWithCalls(window, service), Stats.ErrorGroup::errorId));
     }
 
     /** The comparison of two snapshots: every group of either, with its verdict, worst first. */
@@ -129,7 +135,7 @@ public final class Compare {
                     long countBefore = inBefore == null ? 0 : inBefore.count();
                     long countAfter = inAfter == null ? 0 : inAfter.count();
                     return new Weighted<>(new ErrorDiff(id, either.service(), either.type(),
-                            either.message(), countBefore, countAfter,
+                            either.message(), target(inBefore, inAfter), countBefore, countAfter,
                             errorVerdict(countBefore, countAfter)),
                             Math.max(countBefore, countAfter));
                 },
@@ -140,6 +146,16 @@ public final class Compare {
 
     private static double totalMs(Stats.@Nullable EndpointStats endpoint) {
         return endpoint == null ? 0 : endpoint.totalMs();
+    }
+
+    /**
+     * The call a group is: the before window's, as its other names are, or the after window's
+     * when only that one has it, since a group can be mostly calls in one window and not the other.
+     */
+    private static @Nullable String target(Stats.@Nullable ErrorGroup before,
+            Stats.@Nullable ErrorGroup after) {
+        String target = before == null ? null : before.target();
+        return target == null && after != null ? after.target() : target;
     }
 
     /** A row of a comparison with the weight it is ordered by within its verdict. */

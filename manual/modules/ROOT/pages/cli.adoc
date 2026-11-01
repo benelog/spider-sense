@@ -434,9 +434,9 @@ $ java -jar spider-sense.jar compare --before=before --after=after
 
 ## errors
 
-| verdict | id | type | message | before | after |
-| --- | --- | --- | --- | --- | --- |
-| same | 458522ccda9f | java.lang.IllegalStateException | Payment gateway timeout | 1 | 1 |
+| verdict | id | type | message | target | before | after |
+| --- | --- | --- | --- | --- | --- | --- |
+| same | 458522ccda9f | java.lang.IllegalStateException | Payment gateway timeout | — | 1 | 1 |
 ----
 
 [#check]

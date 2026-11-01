@@ -39,6 +39,16 @@ test('a query group, a compare row and a finding say whether the statement was c
   for (const f of findings.findings) assert.equal(f.statementCut, false, f.id);
 });
 
+test('a compare row of a failed call says which call, as an error group does (api.adoc#compare)', async () => {
+  const now = Date.now();
+  const { body } = await get(`/api/compare?before=${now - 10 * 60000}&after=${now - 5 * 60000}&until=${now}`);
+  const { body: groups } = await get(`/api/errors?from=${now - 10 * 60000}&to=${now}`);
+  const called = groups.errors.filter((e) => e.target);
+  assert.ok(called.length > 0, 'the mock has a failed call in the window');
+  for (const e of called) assert.equal(body.errors.find((r) => r.errorId === e.errorId).target, e.target);
+  for (const r of body.errors) assert.ok('target' in r, r.errorId);
+});
+
 test('the findings say how many the list was cut from', async () => {
   const { body } = await get('/api/findings?limit=2');
   assert.equal(typeof body.total, 'number');

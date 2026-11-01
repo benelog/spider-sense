@@ -971,6 +971,23 @@ public final class Queries {
                         List.of(), null, null));
     }
 
+    /**
+     * Every error group with the call it is, and still no sample and no endpoints: what a
+     * comparison names a row by (api.adoc#compare).
+     */
+    List<Stats.ErrorGroup> errorGroupsWithCalls(Window window, @Nullable String service) {
+        List<Stats.ErrorGroup> groups = errorGroups(window, service, ALL_GROUPS, null);
+        if (groups.isEmpty()) {
+            return groups;
+        }
+        Map<String, Stats.ErrorCall> calls = errorCalls(window, groups);
+        List<Stats.ErrorGroup> named = new ArrayList<>(groups.size());
+        for (Stats.ErrorGroup group : groups) {
+            named.add(group.withDetail(List.of(), null, calls.get(group.errorId())));
+        }
+        return named;
+    }
+
     private Map<String, Stats.ErrorSample> errorSamples(Window window, Set<String> ids) {
         Where where = Where.window(window, null).andIn("error_id", ids).and(SpanSql.NOT_IGNORED);
         String query = "SELECT * FROM (SELECT error_id, trace_id, span_id, start_ms, error_message, events,"

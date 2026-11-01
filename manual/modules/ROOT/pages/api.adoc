@@ -734,12 +734,13 @@ xref:findings.adoc#resolutions[Resolutions] describes what a resolution means.
   "totals": { "before": <Totals>, "after": <Totals> },
   "endpoints": [ { "endpointId": "…", "service": "…", "name": "…", "before": <Side> | null, "after": <Side> | null, "verdict": "better" | "worse" | "same" | "new" | "gone" } ],
   "queries":   [ { "queryId": "…", "service": "…", "statement": "…", "statementCut": false, "before": <QuerySide> | null, "after": <QuerySide> | null, "verdict": "…" } ],
-  "errors":    [ { "errorId": "…", "service": "…", "type": "…", "message": "…", "before": 0, "after": 3, "verdict": "…" } ] }
+  "errors":    [ { "errorId": "…", "service": "…", "type": "…", "message": "…", "target": "…" | null, "before": 0, "after": 3, "verdict": "…" } ] }
 ----
 
 `Side` is `{ "calls", "errors", "p50Ms", "p95Ms", "maxMs", "dbCallsPerRequest", "dbMsPerRequest" }`.
 `QuerySide` is `{ "calls", "callsPerRequest", "p95Ms", "totalMs" }`, with `callsPerRequest` `null` in a window that has no request (xref:marks-and-compare.adoc#verdicts[Verdicts]).
 A query's `statementCut` is the one of <<query-stats,QueryStats>>.
+An error's `target` is the one of <<error-group,ErrorGroup>>, read over the before window, then over the after window when the group is no failed call in the first.
 `before` and `after` are required, and a missing one is `400`.
 In the answer, `before.to` and `after.to` are the last millisecond of each window, one before the `after` and the `until` that end them.
 

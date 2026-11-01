@@ -891,6 +891,7 @@ public final class Codecs {
                     .put("service", diff.service())
                     .put("type", diff.type())
                     .put("message", diff.message())
+                    .put("target", diff.target())
                     .put("before", diff.before())
                     .put("after", diff.after())
                     .put("verdict", diff.verdict()));

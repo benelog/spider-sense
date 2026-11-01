@@ -438,12 +438,13 @@ $ java -jar spider-sense.jar compare --before=before --after=after
 
 ## errors
 
-| verdict | id | type | message | before | after |
-| --- | --- | --- | --- | --- | --- |
-| same | 458522ccda9f | java.lang.IllegalStateException | Payment gateway timeout | 1 | 1 |
+| verdict | id | type | message | target | before | after |
+| --- | --- | --- | --- | --- | --- | --- |
+| same | 458522ccda9f | java.lang.IllegalStateException | Payment gateway timeout | — | 1 | 1 |
 ```
 
 Each row's verdict comes first and the worst rows come first, so the top of each table is the answer.
+An error's `target` is the outbound HTTP call the group's occurrences mostly are, which is what says what failed when its `type` is a status and it has no `message`.
 
 ### `check`
 

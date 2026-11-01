@@ -86,7 +86,8 @@ export function render(root, ctx) {
     loaded = { window: win, service: e.service };
     layout.build();
     const { pkg, name } = splitType(e.type);
-    ctx.setTitle(name || 'Error');
+    // A failed call's type is a status, and the title is what the tab shows of the page.
+    ctx.setTitle([name, e.target].filter(Boolean).join(' ') || 'Error');
     ctx.setService(e.service);
     fill(head,
       h('div.row', { style: { gap: '8px' } },

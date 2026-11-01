@@ -680,6 +680,40 @@ class AgentApiTest {
     }
 
     @Test
+    void aCompareRowOfFailedCallsNamesTheCall() {
+        serve((client, assembly) -> {
+            postProtobuf(client, "/v1/traces", sample());
+            postProtobuf(client, "/v1/traces", Otlp.traces(Otlp.service("load-gen"),
+                    Otlp.span("5bf92f3577b34da6a3ce929d0e0e4736", "10f067aa0ba902b7", "GET",
+                            Span.SpanKind.SPAN_KIND_CLIENT, NOW, 5,
+                            Otlp.attr("http.request.method", "GET"), Otlp.attr("http.response.status_code", 500),
+                            Otlp.attr("error.type", "500"), Otlp.attr("server.address", "localhost"),
+                            Otlp.attr("server.port", 8081), Otlp.attr("url.full", "http://localhost:8081/api/flaky")))
+                    .toByteArray());
+            String windows = "/api/compare?before=" + (NOW - 60_000) + "&after=" + (NOW - 1000);
+
+            JsonArray errors = json(client.get(windows)).getArray("errors");
+
+            Map<String, JsonValue> targets = new LinkedHashMap<>();
+            String failedCall = null;
+            for (int i = 0; i < errors.size(); i++) {
+                JsonObject row = errors.get(i).asObject();
+                targets.put(row.getString("type"), row.get("target"));
+                if ("500".equals(row.getString("type"))) {
+                    failedCall = row.getString("errorId");
+                }
+            }
+            assertThat(targets.keySet()).containsExactlyInAnyOrder("500", "java.lang.IllegalStateException");
+            assertThat(targets.get("500").asString()).isEqualTo("GET localhost:8081/api/flaky");
+            assertThat(targets.get("java.lang.IllegalStateException").isNull()).as("no failed call").isTrue();
+
+            assertThat(client.get(windows + "&format=text").body())
+                    .contains("| new | " + failedCall + " | 500 | — | GET localhost:8081/api/flaky | 0 | 1 |")
+                    .contains("| no such order ? | — | 0 | 1 |");
+        });
+    }
+
+    @Test
     void checkIsAVerdictAndItsRulesAreQueryParameters() {
         serve((client, assembly) -> {
             JsonObject empty = json(client.get("/api/check?since=5m"));

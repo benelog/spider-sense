@@ -770,10 +770,10 @@ final class Text {
         if (comparison.errors().isEmpty()) {
             text.append("no error in either window\n");
         } else {
-            table(text, List.of("verdict", "id", "type", "message", "before", "after"));
+            table(text, List.of("verdict", "id", "type", "message", "target", "before", "after"));
             for (Compare.ErrorDiff diff : comparison.errors()) {
                 row(text, List.of(diff.verdict(), diff.errorId(), orDash(diff.type()), orDash(diff.message()),
-                        String.valueOf(diff.before()), String.valueOf(diff.after())));
+                        orDash(diff.target()), String.valueOf(diff.before()), String.valueOf(diff.after())));
             }
         }
         return text.toString();

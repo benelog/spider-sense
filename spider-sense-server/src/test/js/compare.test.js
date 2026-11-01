@@ -453,6 +453,27 @@ test('a new or gone error prints its one count, the API\'s 0 of the other side l
   instance.destroy();
 });
 
+test('an error with no message names the call that failed, whole in the title, and a message wins', async () => {
+  const call = 'GET localhost:8081/api/flaky';
+  const { root, instance } = await openRows({
+    errors: [
+      { ...errorRow('', 'new', 0, 3), errorId: 'c', type: '500', target: call },
+      { ...errorRow('its message', 'new', 0, 2), errorId: 'm', target: call + '/other' },
+    ],
+  });
+  const [named, messaged] = root.querySelectorAll('tbody tr').slice(-2).map((tr) => tr.querySelectorAll('.cell-ellipsis').at(-1));
+  assert.equal(named.textContent, call);
+  assert.equal(named.getAttribute('title'), call);
+  assert.equal(messaged.textContent, 'its message');
+  instance.destroy();
+});
+
+test('an error row recorded before the target has an empty cell, and no word for the lack of one', async () => {
+  const { root, instance } = await openRows({ errors: [{ ...errorRow('', 'new', 0, 3), errorId: 'c', type: '500' }] });
+  assert.ok(!root.textContent.includes('undefined'), root.textContent);
+  instance.destroy();
+});
+
 test('a row with two sides keeps the pair, and a dash for a value one side lacks', async () => {
   const { root, instance } = await openRows({
     endpoints: [endpointRow('a', 'same', endpointSide, { ...endpointSide, calls: 70 })],

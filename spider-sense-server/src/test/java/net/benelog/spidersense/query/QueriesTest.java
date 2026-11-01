@@ -667,6 +667,8 @@ class QueriesTest {
                         tuple("java.lang.IllegalStateException", "no", null));
         assertThat(queries.errorGroups(window, null, 100, null)).extracting(Stats.ErrorGroup::target)
                 .as("the aggregate alone reads no span").containsOnlyNulls();
+        assertThat(queries.errorGroupsWithCalls(window, null)).extracting(Stats.ErrorGroup::target)
+                .as("a comparison reads the same call").containsExactlyInAnyOrder("GET localhost:8081/api/flaky/?", null);
     }
 
     private static String wrapped(String outerMessage, String rootType, String rootFrame) {

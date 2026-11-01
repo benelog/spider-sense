@@ -27,9 +27,10 @@ async function open(error, chain) {
   router.replace('/errors/x1');
   const root = document.createElement('main');
   document.body.replaceChildren(root);
-  const instance = page.render(root, { params: { id: 'x1' }, initialQuery: {}, query: () => router.currentRoute().query || {}, setTitle() {}, setService() {}, navigate() {} });
+  let title = null;
+  const instance = page.render(root, { params: { id: 'x1' }, initialQuery: {}, query: () => router.currentRoute().query || {}, setTitle: (text) => { title = text; }, setService() {}, navigate() {} });
   await settle();
-  return { root, instance };
+  return { root, instance, title };
 }
 
 const framesSwitch = (root) => root.querySelectorAll('div').find((d) => d.getAttribute('aria-label') === 'Stack frames');
@@ -52,7 +53,29 @@ test('a group with a message keeps it, and a group with a chain keeps the toggle
 });
 
 test('an answer recorded before the target reads as it did', async () => {
-  const { root, instance } = await open({ type: '500', message: '' }, []);
+  const { root, instance, title } = await open({ type: '500', message: '' }, []);
   assert.ok(!root.textContent.includes('undefined'), root.textContent);
+  assert.equal(title, '500');
   instance.destroy();
+});
+
+test('the title names the call a group is, after its type, and the tab reads the same title', async () => {
+  const { instance, title } = await open({ type: '500', message: '', target: 'GET localhost:8081/api/flaky' }, []);
+  assert.equal(title, '500 GET localhost:8081/api/flaky');
+  instance.destroy();
+});
+
+test('a group that is a call keeps that title when it has a message too', async () => {
+  const { instance, title } = await open({ type: 'java.net.ConnectException', message: 'refused', target: 'GET localhost:8081/api/flaky' }, CHAIN);
+  assert.equal(title, 'ConnectException GET localhost:8081/api/flaky');
+  instance.destroy();
+});
+
+test('a group that is no call is titled by its type, and one with neither says Error', async () => {
+  const typed = await open({ type: 'java.lang.IllegalStateException', message: 'boom', target: null }, CHAIN);
+  assert.equal(typed.title, 'IllegalStateException');
+  typed.instance.destroy();
+  const bare = await open({ type: null, message: 'boom', target: null }, CHAIN);
+  assert.equal(bare.title, 'Error');
+  bare.instance.destroy();
 });

@@ -199,14 +199,28 @@ class TextTest {
     void compareErrorsCellsAreOneLineToo() {
         Compare.Comparison comparison = new Compare.Comparison(WINDOW, WINDOW,
                 Stats.Totals.EMPTY, Stats.Totals.EMPTY, List.of(), List.of(),
-                List.of(new Compare.ErrorDiff("abcdefabcdef", "svc", "java.lang.Ill|egal", H2_MESSAGE,
+                List.of(new Compare.ErrorDiff("abcdefabcdef", "svc", "java.lang.Ill|egal", H2_MESSAGE, null,
                         0, 2, "new")));
 
         String text = Text.compare(comparison, null, false);
 
         assertTablesHoldTheirShape(text);
         assertThat(text).contains("| new | abcdefabcdef | java.lang.Ill\\|egal | Table \"X\" not found;"
-                + " SQL statement: SELECT a \\| b FROM x [42102-224] | 0 | 2 |");
+                + " SQL statement: SELECT a \\| b FROM x [42102-224] | — | 0 | 2 |");
+    }
+
+    @Test
+    void aCompareRowOfAFailedCallNamesItsTarget() {
+        Compare.Comparison comparison = new Compare.Comparison(WINDOW, WINDOW,
+                Stats.Totals.EMPTY, Stats.Totals.EMPTY, List.of(), List.of(),
+                List.of(new Compare.ErrorDiff("abcdefabcdef", "svc", "500", "", "GET localhost:8081/api/a|b",
+                        0, 2, "new")));
+
+        String text = Text.compare(comparison, null, false);
+
+        assertTablesHoldTheirShape(text);
+        assertThat(text).contains("| verdict | id | type | message | target | before | after |")
+                .contains("| new | abcdefabcdef | 500 | — | GET localhost:8081/api/a\\|b | 0 | 2 |");
     }
 
     @Test

@@ -176,6 +176,7 @@ A window with no entry span, such as a worker's, whose jobs are never requests, 
 
 Errors::
 One row per error group, with the occurrence count in each window.
+`target` names the outbound HTTP call a group's occurrences mostly are, which is what says what failed when the group has a status for a type and no message (xref:api.adoc#error-group[ErrorGroup]).
 
 Each part has a row for every endpoint, query group and error group of either window, never the top of a list, so a verdict never depends on where a group ranked.
 
@@ -190,7 +191,7 @@ The JSON has the same four parts:
                    "before": <Side> | null, "after": <Side> | null, "verdict": "better" | "worse" | "same" | "new" | "gone" } ],
   "queries":   [ { "queryId": "…", "service": "…", "statement": "…",
                    "before": <QuerySide> | null, "after": <QuerySide> | null, "verdict": … } ],
-  "errors":    [ { "errorId": "…", "service": "…", "type": "…", "message": "…", "before": 0, "after": 3, "verdict": … } ]
+  "errors":    [ { "errorId": "…", "service": "…", "type": "…", "message": "…", "target": "…" | null, "before": 0, "after": 3, "verdict": … } ]
 }
 ----
 
@@ -261,9 +262,9 @@ $ java -jar spider-sense.jar compare --before=before --after=after
 
 ## errors
 
-| verdict | id | type | message | before | after |
-| --- | --- | --- | --- | --- | --- |
-| same | 458522ccda9f | java.lang.IllegalStateException | Payment gateway timeout | 1 | 1 |
+| verdict | id | type | message | target | before | after |
+| --- | --- | --- | --- | --- | --- | --- |
+| same | 458522ccda9f | java.lang.IllegalStateException | Payment gateway timeout | — | 1 | 1 |
 ----
 
 Exercise the after window exactly as the before window was exercised: the same endpoints, the same number of times.

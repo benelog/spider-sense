@@ -1494,6 +1494,7 @@ function compareOf(before, after, until, service) {
     const a = afterErrors.has(id) ? afterErrors.get(id).count : (i === 2 ? 0 : null);
     return {
       errorId: id, service: def ? def.service : '', type: def ? def.type : id, message: def ? def.message : '',
+      target: (def && def.target) || null,
       before: b, after: a,
       verdict: errorVerdict(b || 0, a || 0),
       _total: (a || 0) + (b || 0),

@@ -158,6 +158,38 @@ class CompareTest {
         assertThat(endpointVerdicts().get("GET /ship")).isEqualTo(Compare.BETTER);
     }
 
+    private Span.Builder failedCall(String path, long at) {
+        int n = ids++;
+        return Otlp.span("%032x".formatted(n), "%016x".formatted(n), "GET", Span.SpanKind.SPAN_KIND_CLIENT, at, 5,
+                Otlp.attr("http.request.method", "GET"), Otlp.attr("http.response.status_code", 500),
+                Otlp.attr("error.type", "500"), Otlp.attr("server.address", "localhost"),
+                Otlp.attr("server.port", 8081), Otlp.attr("url.full", "http://localhost:8081" + path));
+    }
+
+    @Test
+    void anErrorRowNamesTheCallItIsAndNoOtherRowDoes() {
+        send(failedCall("/api/flaky/1", BEFORE + 1000), failedCall("/api/flaky/2", AFTER + 1000),
+                Otlp.failing(entry("/ship", AFTER + 1000, 10),
+                        "java.lang.IllegalStateException", "already shipped", "at orders.Ship.run(Ship.java:1)"));
+        flush();
+
+        Map<String, String> targets = new HashMap<>();
+        for (Compare.ErrorDiff diff : compare.compare(before, after, "orders").errors()) {
+            targets.put(diff.type(), diff.target());
+        }
+
+        assertThat(targets).containsEntry("500", "GET localhost:8081/api/flaky/?")
+                .containsEntry("java.lang.IllegalStateException", null);
+    }
+
+    @Test
+    void aWindowWithNoErrorHasNoCallToRead() {
+        send(entry("/ship", BEFORE + 1000, 10), entry("/ship", AFTER + 1000, 10));
+        flush();
+
+        assertThat(compare.compare(before, after, null).errors()).isEmpty();
+    }
+
     @Test
     void rowsOfEqualVerdictAndWeightAreOrderedById() {
         for (String type : new String[]{"orders.Zeta", "orders.Alpha", "orders.Mid"}) {
@@ -313,6 +345,10 @@ class CompareTest {
                 count, 0, 0, List.of(), null, null);
     }
 
+    private static Stats.ErrorGroup failedCallGroup(String id, long count, String target) {
+        return errorGroup(id, count).withDetail(List.of(), null, new Stats.ErrorCall(target, "GET"));
+    }
+
     private static Compare.Snapshot snapshot(Window window, long requests,
             Map<String, Stats.EndpointStats> endpoints, Map<String, Queries.DbWork> work,
             Map<String, Stats.QueryStats> queries, Map<String, Stats.ErrorGroup> errors) {
@@ -420,5 +456,24 @@ class CompareTest {
         assertThat(errors.get(1).message()).isEqualTo("boom e1");
         assertThat(errors.get(1).before()).isEqualTo(2);
         assertThat(errors.get(1).after()).isEqualTo(7);
+    }
+
+    /** A group can be mostly calls in one window and not the other: the rule of the read is per window. */
+    @Test
+    void anErrorRowTakesItsCallFromTheBeforeWindowThenTheAfterOne() {
+        Compare.Snapshot one = snapshot(before, 10, Map.of(), Map.of(), Map.of(),
+                Map.of("both", failedCallGroup("both", 1, "GET a"), "before", failedCallGroup("before", 1, "GET b"),
+                        "after", errorGroup("after", 1), "neither", errorGroup("neither", 1)));
+        Compare.Snapshot two = snapshot(after, 10, Map.of(), Map.of(), Map.of(),
+                Map.of("both", failedCallGroup("both", 1, "GET later"), "before", errorGroup("before", 1),
+                        "after", failedCallGroup("after", 1, "GET c"), "neither", errorGroup("neither", 1)));
+
+        Map<String, String> targets = new HashMap<>();
+        for (Compare.ErrorDiff diff : Compare.diff(one, two).errors()) {
+            targets.put(diff.errorId(), diff.target());
+        }
+
+        assertThat(targets).containsEntry("both", "GET a").containsEntry("before", "GET b")
+                .containsEntry("after", "GET c").containsEntry("neither", null);
     }
 }
