@@ -15,7 +15,7 @@ async function until(done, what) {
     await settle(10);
   }
 }
-let api, router, ui, ids;
+let api, router, ui, ids, CURSOR_GROUP;
 
 before(async () => {
   const log = console.log;
@@ -25,6 +25,7 @@ before(async () => {
   api = await import(JS + 'api.js');
   router = await import(JS + 'router.js');
   ui = await import(JS + 'ui.js');
+  ({ CURSOR_GROUP } = await import(JS + 'charts.js'));
   api.state.status = await api.status();
   ids = {
     service: (await api.services()).services[0].name,
@@ -70,6 +71,7 @@ for (const [name, params] of PAGES) {
       await settle(60);
       assert.equal(root.querySelectorAll('.error-box').length, 0, name + ' after a refresh');
       if (instance.destroy) instance.destroy();
+      assert.deepEqual(uPlot.sync(CURSOR_GROUP).plots, [], name + ' leaves no chart in the cursor group');
     }
   });
 }

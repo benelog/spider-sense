@@ -398,6 +398,12 @@ export function chartWindow(t = []) {
 const MIN_HOVER_REACH_PX = 16;
 
 /**
+ * The uPlot sync group of the time series on screen: one page at a time, so one key. A plot joins
+ * it when it is built, a rebuild's too, and leaves it when destroyed.
+ */
+export const CURSOR_GROUP = 'time-series';
+
+/**
  * A time series.
  * spec = {
  *   height, t: [msEpoch], short, window: { from, to },
@@ -476,14 +482,17 @@ export function timeSeries(container, spec) {
           points: { size: 7, width: 2, fill: (u, i) => u.series[i].stroke },
           // Over the part of the window with no point near, the pointer reads nothing rather than the nearest sample.
           hover: { prox: (u) => Math.max(MIN_HOVER_REACH_PX, (step / (to - from)) * (u.bbox.width / (devicePixelRatio || 1))) },
+          // Followed by time alone: the y scales differ, and no chart here draws a horizontal line.
+          sync: { key: CURSOR_GROUP, scales: ['x', null] },
         },
         padding: [10, 8, 0, 0],
         hooks: {
           draw: [(u) => drawMarks(u, colors)],
           setCursor: [(u) => {
             const tip = tooltipFor(container);
-            const { idx, idxs, left, top } = u.cursor;
-            if (idx == null || left < 0 || idxs[1] == null) { tip.classList.remove('show'); return; }
+            const { idx, idxs, left, top, event } = u.cursor;
+            // A chart following another's cursor has no event of its own, and the tooltip stays with the pointer.
+            if (event == null || idx == null || left < 0 || idxs[1] == null) { tip.classList.remove('show'); return; }
             const rows = spec.series.map((s, i) => {
               const v = (s.tipValues || s.values || [])[idx];      // the raw value, not the stacked one
               if (v == null) return null;

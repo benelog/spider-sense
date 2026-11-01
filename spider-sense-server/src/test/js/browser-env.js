@@ -78,9 +78,14 @@ globalThis.localStorage = { getItem: () => null, setItem: () => {} };
 globalThis.ResizeObserver = class { observe() {} disconnect() {} };
 globalThis.requestAnimationFrame = (fn) => { setTimeout(fn, 0); return 0; };
 
+const syncGroups = new Map();
+
 class FakePlot {
   constructor(opts, data, container) {
     this.opts = opts; this.data = data; this.width = opts.width; this.height = opts.height;
+    const syncKey = ((opts.cursor || {}).sync || {}).key;
+    this.group = syncKey == null ? null : FakePlot.sync(syncKey);
+    if (this.group) this.group.plots.push(this);
     this.over = document.createElement('div');
     this.bbox = { left: 0, top: 0, width: 500, height: 200 };
     this.cursor = { idx: null, left: -1, top: 0 };
@@ -97,7 +102,9 @@ class FakePlot {
     this.over.plot = this;           // a test reaches the plot through its overlay
     for (const hook of ((opts.hooks || {}).ready || [])) hook(this);
   }
-  destroy() {} setSize() {} redraw() {} setData() {}
+  /** As uPlot's: a destroyed plot leaves its sync group. */
+  destroy() { if (this.group) this.group.plots = this.group.plots.filter((p) => p !== this); }
+  setSize() {} redraw() {} setData() {}
   /** As uPlot's: moves the rectangle, and fires the setSelect hooks unless `fire` is false. */
   setSelect(select, fire = true) {
     this.select = { ...select };
@@ -106,6 +113,11 @@ class FakePlot {
   valToPos(v) { return v; } posToVal(v) { return v; }
 }
 FakePlot.paths = { bars: () => () => null };
+/** As uPlot's: the group of a key, kept once made. */
+FakePlot.sync = (key) => {
+  if (!syncGroups.has(key)) syncGroups.set(key, { key, plots: [] });
+  return syncGroups.get(key);
+};
 globalThis.uPlot = FakePlot;
 
 const setIntervalReal = globalThis.setInterval;

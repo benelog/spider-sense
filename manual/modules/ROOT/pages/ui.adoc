@@ -202,6 +202,10 @@ A sampled series, such as the heap of a process that started five minutes ago, l
 The tooltip reads the nearest point within one step of the series, or 16 px at the least.
 Over an empty stretch it stays hidden.
 
+The time-series charts of a page share a cursor.
+The pointer on one draws the cursor line and the points at that instant on all of them, so a moment reads across the charts.
+The tooltip stays on the chart under the pointer.
+
 [#marks-on-charts]
 == Marks on charts
 

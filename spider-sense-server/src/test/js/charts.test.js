@@ -5,14 +5,14 @@ import './browser-env.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { document } from './fake-dom.js';
-import { legendItems, alignedTimes, alignTo, stackColumns, tipLeft, valueText, tickText, durationRange, countScales, COUNT_INCRS, timeTicks, timeSeries, chartBox, chartWindow, retheme } from '../../main/resources/public/assets/js/charts.js';
+import { legendItems, alignedTimes, alignTo, stackColumns, tipLeft, valueText, tickText, durationRange, countScales, COUNT_INCRS, timeTicks, timeSeries, chartBox, chartWindow, retheme, CURSOR_GROUP } from '../../main/resources/public/assets/js/charts.js';
 import * as fmt from '../../main/resources/public/assets/js/format.js';
 import { throughputSpec } from '../../main/resources/public/assets/js/throughput.js';
 import { windowFor } from '../../main/resources/public/assets/js/api.js';
 
 /** Puts the pointer over point `idx`, as uPlot does, and answers the chart's tooltip. */
 function pointAt(chart, idx, container, cursor = {}) {
-  chart.plot.cursor = { idx, idxs: chart.plot.series.map(() => idx), left: 10, top: 10, ...cursor };
+  chart.plot.cursor = { idx, idxs: chart.plot.series.map(() => idx), left: 10, top: 10, event: { type: 'mousemove' }, ...cursor };
   for (const hook of chart.plot.opts.hooks.setCursor) hook(chart.plot);
   return container.querySelector('.chart-tip');
 }
@@ -289,5 +289,36 @@ test('over the part of the window with no point near, the tooltip stays hidden',
   assert.equal(prox(chart.plot), 1500, 'one step of the series: 15 s of 900 s across the plot');
   chart.plot.bbox.width = 300;
   assert.equal(prox(chart.plot), 16, 'and 16 px at the least, however close the points lie');
+  chart.destroy();
+});
+
+test('the charts of a page share a cursor, and a theme flip or a new answer keeps them in the group (ui.adoc#time-series-charts)', () => {
+  const group = () => uPlot.sync(CURSOR_GROUP).plots;
+  const spec = () => ({ t: [Date.now() - 60000, Date.now()], series: [{ label: 'v', values: [1, 2] }] });
+  const boxes = [chartBox({ title: 'a' }), chartBox({ title: 'b' }), chartBox({ title: 'c' })];
+  boxes.forEach((box) => box.show(spec()));
+  const plotsOf = () => boxes.map((box) => box.body.children[0].plot);
+  assert.deepEqual(group(), plotsOf());
+
+  const first = plotsOf();
+  retheme();
+  assert.ok(plotsOf().every((plot, i) => plot !== first[i]), 'a flip builds new plots');
+  assert.deepEqual(new Set(group()), new Set(plotsOf()), 'and those are the group, the old ones gone');
+
+  boxes[1].show(spec());
+  assert.deepEqual(new Set(group()), new Set(plotsOf()), 'as they are after a Live refresh');
+
+  boxes[0].empty(document.createElement('p'));
+  assert.equal(group().length, 2, 'an empty state lets its chart go');
+  boxes.forEach((box) => box.destroy());
+  assert.deepEqual(group(), [], 'and leaving the page lets them all go');
+});
+
+test('the tooltip stays on the chart under the pointer, and a chart following it hides its own', () => {
+  const t = [Date.now() - 60000, Date.now()];
+  const container = document.createElement('div');
+  const chart = timeSeries(container, { t, series: [{ label: 'v', values: [1, 2] }] });
+  assert.ok(pointAt(chart, 0, container).classList.contains('show'), 'under the pointer');
+  assert.ok(!pointAt(chart, 0, container, { event: null }).classList.contains('show'), 'following another chart, with its line and points but no tooltip');
   chart.destroy();
 });

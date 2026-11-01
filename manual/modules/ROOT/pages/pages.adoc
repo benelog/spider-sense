@@ -269,6 +269,7 @@ A row click opens the service.
 . A header with the name, the resource chips (`telemetry.sdk.language`, `process.runtime.name` and version, `host.name`, `process.pid`), a *JVM* button when the service reports JVM metrics, a *Traces* button that opens the Traces page filtered to the service, and on the right the compact Response summary: the five bars in 120×28, with the counts in the tooltip.
 . The stat tiles of the Overview: requests, Apdex, error rate, p50, p95, p99, and rps.
 . Three charts in a row, the RED charts: requests, latency at p50, p95 and p99, and error rate as a percentage.
+They share a cursor, so a moment reads across the three (xref:ui.adoc#time-series-charts[Time-series charts]).
 The first carries the *Requests* | *Load* toggle of the Overview and defaults to Load.
 The choice is shared with the Overview through `chart=` in the hash query.
 . The *Endpoints* table: method chip, route, calls, rps, Apdex, avg, p50, p95, p99, max, errors, a status-code mini-bar (2xx green, 4xx `--warn`, 5xx `--err`), and total time.
