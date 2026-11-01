@@ -10,6 +10,7 @@ import { pageLoader, skeleton } from '../page.js';
 import { formatSql } from '../sql.js';
 import { stackTrace, foldedStack, appFrames, codeFrames } from '../frames.js';
 import { detailOf } from './logs.js';
+import { loggerColumn } from '../columns.js';
 import { dur, counted, timeMs, bothTimes, offset, full } from '../format.js';
 import {
   startMsOf, traceStartMs, spanTree, flattenTree, selfTimes, profileRows, hotSpanIds,
@@ -381,7 +382,7 @@ export function render(root, ctx) {
     fill(logsBox, table([
       { key: 'offset', label: 'Offset', align: 'right', sortable: false, width: '80px', render: (l) => h('span.mono.muted', offset(l.at - t0)) },
       { key: 'severity', label: 'Level', sortable: false, width: '68px', render: (l) => severityChip(l.severity) },
-      { key: 'logger', label: 'Logger', sortable: false, width: '180px', render: (l) => h('span.cell-ellipsis.mono.muted', { title: l.logger }, l.logger || '-') },
+      loggerColumn('180px', 24),
       { key: 'body', label: 'Message', sortable: false, cls: 'wide', render: (l) => h('span.log-body', l.body) },
     ], {
       rows: logs,

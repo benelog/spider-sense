@@ -120,6 +120,19 @@ test('shortId, splitType and truncate', () => {
   assert.equal(fmt.truncate(null, 4), '');
 });
 
+test('truncateStart on a dot keeps the last whole segments of a dotted name (pages.adoc#logs)', () => {
+  const dotted = (s, max) => fmt.truncateStart(s, max, '.');
+  assert.equal(dotted('com.acme.orders.service.OrderService', 23), '…service.OrderService');
+  assert.equal(dotted('com.acme.Foo', 12), 'com.acme.Foo');
+  assert.equal(dotted('com.acme.Foo', 9), '…acme.Foo', 'the cut falls at the start of a segment, so that segment is whole');
+  assert.equal(dotted('com.acme.Foo', 8), '…Foo', 'cme is half a segment');
+  assert.equal(dotted('com.acme.Foo', 5), '…Foo', 'the cut falls on the dot itself, and no dot follows the ellipsis');
+  assert.equal(dotted('org.AbstractAutowireCapableBeanFactory', 12), '…BeanFactory', 'a class longer than the cut keeps its end');
+  assert.equal(dotted('aaaaaaaa.', 4), '…aa.', 'a name that ends on a dot is not cut to nothing');
+  assert.equal(fmt.truncateStart('a/bcd/ef', 7), '…bcd/ef', 'a path segment the cut starts at stays too');
+  assert.equal(fmt.truncateStart('a/bcd/ef', 6), '…/ef');
+});
+
 test('truncate and truncateStart never split a surrogate pair, such as an emoji (ui.adoc#narrow-screens)', () => {
   assert.equal(fmt.truncate('ab😀cd', 4), 'ab…', 'the cut would fall between the two halves of the emoji');
   assert.equal(fmt.truncate('a😀cd', 4), 'a😀…', 'a pair before the cut stays whole');

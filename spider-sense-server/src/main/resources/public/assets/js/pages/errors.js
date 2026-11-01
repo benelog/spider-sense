@@ -14,13 +14,16 @@ export function render(root, ctx) {
   const body = h('div', spinner());
   root.appendChild(panel({ title: 'Errors' }, body));
 
+  // The simple name tells two types apart, and 222 px keeps one of 31 characters whole, such as
+  // SQLTransientConnectionException. The others leave the message 200 px at 1280 px, under a
+  // page scrollbar (ui.adoc#narrow-screens).
   const columns = [
-    errorTypeColumn({ width: '190px' }),
+    errorTypeColumn({ short: true, width: '222px' }),
     messageColumn(160),
-    serviceColumn('120px'),
-    { key: 'count', label: 'Count', align: 'right', sortable: false, width: '56px', render: (e) => h('span.bad', count(e.count)) },
+    serviceColumn('116px'),
+    { key: 'count', label: 'Count', align: 'right', sortable: false, width: '48px', render: (e) => h('span.bad', count(e.count)) },
     {
-      key: 'endpoints', label: 'Endpoints', sortable: false, width: '150px',
+      key: 'endpoints', label: 'Endpoints', sortable: false, width: '130px',
       render: (e) => {
         const list = e.endpoints || [];
         return h('span.row', { style: { gap: '4px' } },
@@ -29,11 +32,11 @@ export function render(root, ctx) {
       },
     },
     {
-      key: 'series', label: 'Occurrences', sortable: false, width: '134px',
+      key: 'series', label: 'Occurrences', sortable: false, width: '132px',
       render: (e) => sparkline(e.series || [], { color: 'var(--err)', label: (e.type || 'error') + ' occurrences over the window' }),
     },
-    seenColumn('firstSeen', 'First seen', '84px'),
-    seenColumn('lastSeen', 'Last seen', '84px'),
+    seenColumn('firstSeen', 'First seen', '78px'),
+    seenColumn('lastSeen', 'Last seen', '80px'),
   ];
 
   const opts = {

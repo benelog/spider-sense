@@ -186,18 +186,21 @@ export function truncate(s, max) {
 }
 
 /**
- * `truncate` from the other end, for a name whose tail tells it apart, such as a database file:
- * `h2:~/db/spider-sense/bookstore` becomes `…/bookstore`. The cut moves on to the next `/`
- * when there is one, so a path segment is never shown half, and past the second half of a
- * surrogate pair it would split.
+ * `truncate` from the other end, for a name whose tail tells it apart: a database file,
+ * `h2:~/db/spider-sense/bookstore`, becomes `…/bookstore`, and with `.` for the separator a
+ * logger, `com.acme.orders.service.OrderService`, becomes `…service.OrderService`. The cut moves
+ * on to the next separator when there is one, so a segment is never shown half, and past the
+ * second half of a surrogate pair it would split.
  */
-export function truncateStart(s, max) {
+export function truncateStart(s, max, separator = '/') {
   if (s == null) return '';
   if (s.length <= max) return s;
   const from = s.length - (max - 1);
-  const tail = s.slice(lowAt(s, from) ? from + 1 : from);
-  const slash = tail.indexOf('/');
-  return '…' + (slash > 0 ? tail.slice(slash) : tail);
+  const start = lowAt(s, from) ? from + 1 : from;
+  const stop = s.indexOf(separator, start - 1);
+  // No separator left, or the cut already falls at the start of a segment.
+  if (stop < 0 || stop === start - 1) return '…' + s.slice(start);
+  return '…' + (s.slice(separator === '.' ? stop + 1 : stop) || s.slice(start));
 }
 
 /** A signed offset inside a trace: "+12.3 ms". */

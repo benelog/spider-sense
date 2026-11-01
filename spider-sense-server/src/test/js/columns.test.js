@@ -3,7 +3,7 @@ import './browser-env.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  statementColumn, errorTypeColumn, messageColumn, seenColumn, durationColumn, countColumn, fitTable, endpointCell,
+  statementColumn, errorTypeColumn, messageColumn, loggerColumn, seenColumn, durationColumn, countColumn, fitTable, endpointCell,
 } from '../../main/resources/public/assets/js/columns.js';
 import { apdexCell } from '../../main/resources/public/assets/js/buckets.js';
 
@@ -30,6 +30,16 @@ test('errorTypeColumn mutes the package, or shows the simple name alone', () => 
   const short = errorTypeColumn({ short: true }).render(row);
   assert.equal(short.textContent, 'IllegalStateException');
   assert.equal(short.getAttribute('title'), 'java.lang.IllegalStateException');
+});
+
+test('loggerColumn cuts a logger from its start, so the class stays, the whole name in the title (pages.adoc#logs)', () => {
+  const column = loggerColumn('170px', 23);
+  assert.equal(column.width, '170px');
+  const cell = column.render({ logger: 'com.acme.orders.service.OrderService' });
+  assert.equal(cell.textContent, '…service.OrderService');
+  assert.equal(cell.getAttribute('title'), 'com.acme.orders.service.OrderService');
+  assert.equal(column.render({ logger: 'o.e.j.s.Server' }).textContent, 'o.e.j.s.Server');
+  assert.equal(column.render({}).textContent, '-');
 });
 
 test('the value columns align right and format their key', () => {

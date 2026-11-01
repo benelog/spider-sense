@@ -5,7 +5,7 @@
 import { h, serviceChip } from './ui.js';
 import { detailLink } from './router.js';
 import { oneLineSql, storedSql } from './sql.js';
-import { dur, count, rel, bothTimes, truncate, splitType } from './format.js';
+import { dur, count, rel, bothTimes, truncate, truncateStart, splitType } from './format.js';
 
 /** "12 s ago", both forms of the time in its title. */
 export function timeAgo(ts) {
@@ -50,6 +50,18 @@ export function messageColumn(max, extra = {}) {
       return h('span.cell-ellipsis', { title: text }, truncate(text, max));
     },
     ...extra,
+  };
+}
+
+/**
+ * A log record's logger, dimmed and cut from its start at `chars`, the characters `width` holds
+ * in the monospace face: the class at the end is what tells two loggers apart. The whole name
+ * is the title.
+ */
+export function loggerColumn(width, chars) {
+  return {
+    key: 'logger', label: 'Logger', sortable: false, width,
+    render: (log) => h('span.cell-ellipsis.mono.muted', { title: log.logger }, log.logger ? truncateStart(log.logger, chars, '.') : '-'),
   };
 }
 

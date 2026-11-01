@@ -446,7 +446,7 @@ Its spans, once expanded, follow its row one level deeper under every sort, and 
 [#trace-logs]
 === Logs
 
-The trace's log records come last, oldest first, each with a severity chip, its offset in the trace, the logger, and the body.
+The trace's log records come last, oldest first, each with a severity chip, its offset in the trace, the logger cut as the <<logs,Logs page>> cuts it, and the body.
 A row click, or Enter, opens it to its attributes and the stack trace of the exception it carries, as on the <<logs,Logs page>>, and the open rows stay across a Live refresh.
 The panel head links to the Logs page filtered by the trace id, over all services and over the narrowest range that still holds the trace's start a minute later, so the window the Logs page computes when it opens holds it too.
 
@@ -479,7 +479,7 @@ The *Code* list is the `code` of `+GET /api/queries/{queryId}+`, the application
 == Errors
 
 `#/errors` groups the exceptions by root cause and the application line that threw it (xref:design.adoc#errors[Errors]).
-A row gives the type in monospace with the package dimmed, the message, or the `target` of a group with none, the service chip, the count, and the endpoints as chips, the first two and then `+n`.
+A row gives the simple name of the type in monospace with the full type in the title, the message, or the `target` of a group with none, the service chip, the count, and the endpoints as chips, the first two and then `+n`.
 It goes on with the occurrences over the window as a sparkline (inline SVG, 120×28, in `--err`), drawn from `ErrorGroup.series` as the services list draws its own, and when the error was first and last seen.
 A row click opens the error.
 
@@ -570,6 +570,8 @@ The window is the one the page last loaded, so both answer for what is on the sc
 `#/logs` lists the application's log records.
 The query bar takes free text (`q`), a minimum severity, and a `traceId` field, which is prefilled when you arrive from a trace.
 The table is dense: the time to the millisecond, a severity chip coloured by level, the service chip, the logger dimmed, the body wrapped with its newlines kept, and a link to the trace when the record carries one.
+A logger too long for its column is cut from the start at a dot, as in `…service.OrderService`, so the class stays and no package shows half.
+The whole name is in the title.
 A row click expands its attributes and its stack trace.
 *Load more* pages further back with the last row's `before` and `beforeId`.
 With Live on the page tails: new lines arrive at the top, and the scroll position is kept unless you are already at the top.

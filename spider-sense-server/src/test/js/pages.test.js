@@ -236,6 +236,37 @@ test('the query page\'s callers and the error page\'s endpoints link to the endp
   }
 });
 
+test('the Errors page names a type by its end, the full type in the title (pages.adoc#errors)', async () => {
+  const { root, instance } = await visit('errors');
+  const cells = root.querySelectorAll('tbody tr').map((row) => row.children[0].children[0]);
+  assert.ok(cells.length);
+  for (const cell of cells) {
+    const type = cell.getAttribute('title');
+    assert.ok(type === cell.textContent || type.endsWith('.' + cell.textContent), cell.textContent + ' is the end of ' + type);
+    assert.equal(cell.textContent.includes('.'), false);
+  }
+  instance.destroy();
+});
+
+test('the Logs page and a trace\'s logs keep the end of a long logger (pages.adoc#logs)', async () => {
+  const check = (root) => {
+    const loggers = root.querySelectorAll('tbody td .cell-ellipsis');
+    assert.ok(loggers.length);
+    for (const cell of loggers) assert.ok(cell.getAttribute('title').endsWith(cell.textContent.replace(/^…/, '')), cell.textContent);
+    assert.ok(loggers.some((cell) => cell.textContent.startsWith('…')), 'the mock has a logger longer than the column');
+  };
+  const logs = await visit('logs');
+  check(logs.root);
+  logs.instance.destroy();
+  const traces = (await api.traces({ limit: 200 })).traces;
+  let id = null;
+  for (const t of traces) if (((await api.trace(t.traceId)).logs || []).some((l) => l.logger.length > 24)) { id = t.traceId; break; }
+  assert.ok(id, 'the mock has a trace with a long logger');
+  const { root, instance } = await visit('trace', { id });
+  check(root.querySelectorAll('section').find((s) => s.id === 'trace-logs'));
+  instance.destroy();
+});
+
 test('the query page lists where the statement is issued as code frames (pages.adoc#query)', async () => {
   let id = null;
   for (const q of (await api.queries({ limit: 100 })).queries) {
