@@ -125,6 +125,29 @@ export function isUnreachable(e) {
   return !!e && e.name === 'UnreachableError';
 }
 
+/** Whether a failure is the page's own abort of the request (ui.adoc#live-refresh): no answer was wanted. */
+export function isAborted(e) {
+  return !!e && e.name === 'AbortError';
+}
+
+let scopeSignal = null;
+
+/**
+ * Runs `fn` with `signal` as the signal of every request it starts synchronously, so a page's
+ * fetch hands its load's signal to each read without naming it (page.js#pageLoader). Returns
+ * what `fn` returns.
+ */
+export function withSignal(signal, fn) {
+  const outer = scopeSignal;
+  scopeSignal = signal;
+  try { return fn(); } finally { scopeSignal = outer; }
+}
+
+/** The signal of the load in progress, for a read a page starts after an await; null outside one. */
+export function loadSignal() {
+  return scopeSignal;
+}
+
 const answerListeners = new Set();
 let answering = true;
 
@@ -151,8 +174,9 @@ function noteAnswer(answered) {
  * `body` is sent as JSON. A status outside 2xx throws an ApiError whose message is the server's
  * `error` sentence when the answer carries one, and the status line otherwise, whatever the verb.
  */
-async function request(method, path, { query, body, accept = 'application/json' } = {}) {
+async function request(method, path, { query, body, accept = 'application/json', signal } = {}) {
   const init = { method, headers: { accept } };
+  if (signal) init.signal = signal;
   if (body !== undefined) {
     init.headers['content-type'] = 'application/json';
     init.body = JSON.stringify(body);
@@ -161,6 +185,8 @@ async function request(method, path, { query, body, accept = 'application/json' 
   try {
     res = await fetch(path + qs(query), init);
   } catch (e) {
+    // An abort is the page's own doing, and says nothing about the server.
+    if (isAborted(e)) throw e;
     // fetch rejects only when no answer came at all; an HTTP error status is an answer.
     noteAnswer(false);
     throw new UnreachableError(globalThis.location ? location.origin : '');
@@ -184,14 +210,39 @@ function parsed(text) {
 
 const inflight = new Map();
 
-/** GET with in-flight de-duplication: the same URL asked twice at once is fetched once. */
+/**
+ * GET with in-flight de-duplication: the same URL asked twice at once is fetched once. A load's
+ * signal (withSignal) aborts the fetch once every asker of the URL has aborted, and the asker's
+ * own promise rejects with its AbortError at once (ui.adoc#live-refresh).
+ */
 export function getJSON(path, query) {
   const url = path + qs(query);
-  const pending = inflight.get(url);
-  if (pending) return pending;
-  const promise = request('GET', url).then(parsed).finally(() => { inflight.delete(url); });
-  inflight.set(url, promise);
-  return promise;
+  const signal = scopeSignal;
+  let shared = inflight.get(url);
+  if (!shared) {
+    const controller = new AbortController();
+    // askers: the loads that can still abort; an asker without a signal keeps the fetch alive.
+    shared = { controller, askers: 0, pinned: false, promise: null };
+    shared.promise = request('GET', url, { signal: controller.signal }).then(parsed)
+      .finally(() => { if (inflight.get(url) === shared) inflight.delete(url); });
+    inflight.set(url, shared);
+  }
+  if (!signal) { shared.pinned = true; return shared.promise; }
+  if (signal.aborted) return Promise.reject(signal.reason || abortError());
+  shared.askers++;
+  return new Promise((resolve, reject) => {
+    const abort = () => {
+      shared.askers--;
+      if (shared.askers === 0 && !shared.pinned) shared.controller.abort();
+      reject(signal.reason || abortError());
+    };
+    signal.addEventListener('abort', abort, { once: true });
+    shared.promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+  });
+}
+
+function abortError() {
+  return new DOMException('The request was aborted', 'AbortError');
 }
 
 /**

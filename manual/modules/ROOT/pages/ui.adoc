@@ -312,6 +312,8 @@ A page paints only the answer to the newest of its requests: an older range, fil
 A Live tick that comes while a load of the page has not answered yet leaves that load alone, so a slow answer, such as the findings over a long window, is not asked for again behind itself.
 Meanwhile the page keeps showing what it has, and the Live button carries a small spinning ring.
 A change of filter, range or page is no tick, and always loads at once.
+A load nobody will paint is aborted: the one a newer load of the same page supersedes, and the one still out when the page is left.
+The server finishes the statement it is on regardless, within the 30 seconds of xref:storage.adoc#reads[How it is read], and a read it stops at that bound reaches the page as a `Request failed` box with its *Try again*, never as a panel that keeps loading.
 
 [#not-answering]
 === When the server is not answering

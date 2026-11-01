@@ -3,13 +3,28 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   state, windowFor, params, rangeOf, rangeIndex, requestSequence, sharedQuery, compactQuery, queryString, DEFAULT_RANGE,
+  getJSON, withSignal, loadSignal, isAborted, onAnsweringAgain,
 } from '../../main/resources/public/assets/js/api.js';
 
 const NOW = 1_700_000_000_000;
+const realFetch = globalThis.fetch;
 
 afterEach(() => {
   Object.assign(state, { service: '', range: '15m', live: false, chart: '', status: null });
+  globalThis.fetch = realFetch;
 });
+
+/** A fetch that records each call and answers when the test says; an aborted signal rejects it as a browser does. */
+function stubFetch() {
+  const calls = [];
+  globalThis.fetch = (url, init) => new Promise((resolve, reject) => {
+    const call = { url, init, answer: () => resolve({ ok: true, status: 200, statusText: 'OK', text: async () => '{"ok":true}' }) };
+    init.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+    calls.push(call);
+  });
+  return calls;
+}
+const settle = () => new Promise((r) => setImmediate(r));
 
 test('windowFor ends now and starts the range before it', () => {
   assert.deepEqual(windowFor('5m', NOW), { from: NOW - 5 * 60_000, to: NOW });
@@ -54,6 +69,64 @@ test('requestSequence keeps only the newest request current', () => {
   const second = startRequest();
   assert.equal(first(), false);
   assert.equal(second(), true);
+});
+
+test('withSignal hands the load signal to the reads it starts, and aborting it aborts the fetch', async () => {
+  const calls = stubFetch();
+  const controller = new AbortController();
+  let seen;
+  const promise = withSignal(controller.signal, () => { seen = loadSignal(); return getJSON('/api/findings', { limit: 5 }); });
+  assert.equal(seen, controller.signal);
+  assert.equal(loadSignal(), null);
+  assert.equal(calls.length, 1);
+  controller.abort();
+  await assert.rejects(promise, (e) => isAborted(e));
+  assert.equal(calls[0].init.signal.aborted, true);
+});
+
+test('a fetch two loads share is aborted only once both have let go of it', async () => {
+  const calls = stubFetch();
+  const a = new AbortController();
+  const b = new AbortController();
+  const first = withSignal(a.signal, () => getJSON('/api/overview'));
+  const second = withSignal(b.signal, () => getJSON('/api/overview'));
+  assert.equal(calls.length, 1, 'one URL in flight is one fetch');
+  a.abort();
+  await assert.rejects(first, (e) => isAborted(e));
+  assert.equal(calls[0].init.signal.aborted, false, 'the other load still wants the answer');
+  calls[0].answer();
+  assert.deepEqual(await second, { ok: true });
+});
+
+test('an asker without a signal keeps a shared fetch alive', async () => {
+  const calls = stubFetch();
+  const shell = getJSON('/api/status');
+  const c = new AbortController();
+  const page = withSignal(c.signal, () => getJSON('/api/status'));
+  c.abort();
+  await assert.rejects(page, (e) => isAborted(e));
+  assert.equal(calls[0].init.signal.aborted, false);
+  calls[0].answer();
+  assert.deepEqual(await shell, { ok: true });
+});
+
+test('an abort is not a server that stopped answering', async () => {
+  const calls = stubFetch();
+  let answeringAgain = 0;
+  const stop = onAnsweringAgain(() => answeringAgain++);
+  try {
+    const c = new AbortController();
+    const aborted = withSignal(c.signal, () => getJSON('/api/errors'));
+    c.abort();
+    await assert.rejects(aborted, (e) => isAborted(e) && e.name !== 'UnreachableError');
+    const next = getJSON('/api/errors');
+    await settle();
+    calls[1].answer();
+    await next;
+    assert.equal(answeringAgain, 0, 'the next answer is no recovery, since nothing was lost');
+  } finally {
+    stop();
+  }
 });
 
 test('compactQuery keeps only the entries that carry a value', () => {

@@ -2,7 +2,7 @@
 // paints after the page is gone, and a failure puts the error box and its retry where the
 // answer would have gone.
 
-import { requestSequence } from './api.js';
+import { requestSequence, withSignal } from './api.js';
 import { h, fill, spinner, errorBox } from './ui.js';
 
 /**
@@ -35,9 +35,14 @@ export function skeleton(root, parts) {
  * `onError(error, ...args)` first, which resets what the page cached and returns false to keep
  * what is on screen; otherwise the error box goes into `body`, a node or a skeleton. Its Try again
  * calls `retry`, by default a load without arguments.
+ *
+ * A load nobody will paint is aborted (ui.adoc#live-refresh): the one a newer load supersedes,
+ * and the one still out when the page is destroyed. The reads `fetch` starts get the load's
+ * signal through api.withSignal.
  */
 export function pageLoader({ fetch, paint, body, onError, retry }) {
   let destroyed = false;
+  let controller = null;
   const startRequest = requestSequence();
   const self = {};
 
@@ -46,9 +51,12 @@ export function pageLoader({ fetch, paint, body, onError, retry }) {
     // another slow answer behind it, and the page keeps what it shows until it comes.
     if (inLiveTick && busyLoaders.has(self)) return;
     const isNewest = startRequest();
+    if (controller) controller.abort();
+    controller = new AbortController();
+    const { signal } = controller;
     setBusy(self, true);
     try {
-      const result = await fetch(...args);
+      const result = await withSignal(signal, () => fetch(...args));
       if (destroyed || !isNewest()) return;
       paint(result, ...args);
     } catch (e) {
@@ -64,7 +72,11 @@ export function pageLoader({ fetch, paint, body, onError, retry }) {
 
   return Object.assign(self, {
     load,
-    destroy: () => { destroyed = true; setBusy(self, false); },
+    destroy: () => {
+      destroyed = true;
+      if (controller) controller.abort();
+      setBusy(self, false);
+    },
     isDestroyed: () => destroyed,
   });
 }

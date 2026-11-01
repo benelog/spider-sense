@@ -3,6 +3,7 @@ import './fake-dom.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pageLoader, skeleton, liveRefresh } from '../../main/resources/public/assets/js/page.js';
+import { loadSignal } from '../../main/resources/public/assets/js/api.js';
 
 /** A fetch whose answers the test hands out in any order. */
 function deferred() {
@@ -88,6 +89,31 @@ test('a skeleton builds once, and again after something replaced it', async () =
   calls[1].resolve({});
   await settle();
   assert.deepEqual(page.children, [a]);
+});
+
+test('a newer load aborts the one it supersedes, and destroy aborts the one still out', async () => {
+  const signals = [];
+  const fetch = () => { signals.push(loadSignal()); return new Promise(() => {}); };
+  const loader = pageLoader({ fetch, paint: () => {}, body: document.createElement('div') });
+  loader.load();
+  loader.load();
+  assert.equal(signals.length, 2);
+  assert.ok(signals[0] instanceof AbortSignal);
+  assert.equal(signals[0].aborted, true, 'nobody will paint the first answer');
+  assert.equal(signals[1].aborted, false);
+  loader.destroy();
+  assert.equal(signals[1].aborted, true, 'the page is gone');
+  await settle();
+});
+
+test('a Live tick leaves a load that is still out alone, so it is not aborted either', async () => {
+  const signals = [];
+  const fetch = () => { signals.push(loadSignal()); return new Promise(() => {}); };
+  const loader = pageLoader({ fetch, paint: () => {}, body: document.createElement('div') });
+  loader.load();
+  liveRefresh(() => loader.load());
+  assert.equal(signals.length, 1);
+  assert.equal(signals[0].aborted, false);
 });
 
 test('a Live tick skips a loader whose last load is still out, and a filter change does not', async () => {
