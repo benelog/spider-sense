@@ -90,11 +90,11 @@ plugins {
 
 ## What you see
 
-<p align="center"><img src="manual/modules/ROOT/images/overview.jpg" alt="Overview: request rate, error rate, percentiles, the throughput chart, the services, and the tingle feed" width="900"></p>
+<p align="center"><img src="manual/modules/ROOT/images/overview.jpg" alt="Overview: the stat tiles, the Findings panel, the throughput chart, and the response summary" width="900"></p>
 
 <p align="center">
   <img src="manual/modules/ROOT/images/scatter.jpg" alt="Scatter: every request as a dot on time by response time" width="440">
-  <img src="manual/modules/ROOT/images/trace-waterfall.jpg" alt="A trace across spring-orders and silk-bookstore as a waterfall" width="440">
+  <img src="manual/modules/ROOT/images/trace-waterfall.jpg" alt="A trace from load-gen across spring-orders and silk-bookstore as a waterfall" width="440">
 </p>
 <p align="center">
   <img src="manual/modules/ROOT/images/trace-profile.jpg" alt="The same trace as a step-by-step profile with gap and elapsed times" width="440">

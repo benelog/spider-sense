@@ -3,8 +3,8 @@
 
 The Spider Sense UI is a single browser page: a sidebar that lists the pages, beside a top bar of controls that every page obeys.
 
-.The Overview, with the request rate, the error rate, the percentiles, the throughput chart, the services, and the tingle feed
-image::overview.jpg[Overview: request rate, error rate, percentiles, the throughput chart, the services, and the tingle feed,900]
+.The Overview, with the stat tiles, the Findings panel, the throughput chart, and the response summary
+image::overview.jpg[Overview: the stat tiles, the Findings panel, the throughput chart, and the response summary,900]
 
 [#built]
 == How the UI is built

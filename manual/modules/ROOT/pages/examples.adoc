@@ -113,8 +113,8 @@ The four share the one H2 file under `~/db/spider-sense/`, so `java -jar "$SENSE
 The data is in an H2 file under `~/db/spider-sense/`, which outlives every process that wrote to it.
 `java -jar spider-sense.jar` opens the same screens on the same rows once the demo has been stopped.
 
-.The standalone UI showing both services after the applications were stopped
-image::services-standalone.jpg[The Services page listing silk-bookstore and spring-orders after both applications were stopped,900]
+.The standalone UI showing every service after the applications were stopped
+image::services-standalone.jpg[The Services page listing the example applications and the load generator after they were stopped,900]
 
 == What to do with them
 

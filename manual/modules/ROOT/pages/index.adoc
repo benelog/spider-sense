@@ -54,8 +54,8 @@ xref:design.adoc[Design] names the products the screens learned from.
 
 == What you see
 
-.The Overview: request rate, error rate, percentiles, the throughput chart, the services, and the tingle feed
-image::overview.jpg[Overview with request rate, error rate, percentiles, the throughput chart, the services and the tingle feed,900]
+.The Overview: the stat tiles, the Findings panel, the throughput chart, and the response summary
+image::overview.jpg[Overview with the stat tiles, the Findings panel, the throughput chart and the response summary,900]
 
 [cols="1,3",options="header"]
 |===
