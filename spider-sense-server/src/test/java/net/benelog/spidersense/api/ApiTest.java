@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.within;
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -1046,6 +1047,33 @@ class ApiTest {
     void everyApiAnswerForbidsCaching() {
         serve((client, assembly) -> assertThat(client.get("/api/status").headers()
                 .firstValue("cache-control")).hasValue("no-store"));
+    }
+
+    /**
+     * What H2 raises at a read's timeout, raised where the read would raise it and with nothing to
+     * wait for, on the routes and the mapping the server assembles. The page shows the answer in its
+     * error box with its Try again (page.test.js).
+     */
+    @Test
+    void aReadTheStoreStoppedAtItsTimeoutIsA503WithTheStoresSentence() {
+        SpiderSenseServer.Assembly assembly = SpiderSenseServer.assemble(TestStore.config());
+        assembly.app().get("/api/stopped-read", "A read H2 cancelled at its timeout", req ->
+                assembly.store().sql().withConnection(connection -> {
+                    throw new SQLException("Statement was canceled or the session timed out", "57014", 57014);
+                }, "SELECT 1"));
+        try {
+            WebTest.test(assembly.app(), client -> {
+                HttpResponse<String> response = client.get("/api/stopped-read");
+
+                assertThat(response.statusCode()).isEqualTo(503);
+                assertThat(Json.parse(response.body()).asObject().getString("error"))
+                        .isEqualTo("The read took longer than 30 seconds and was stopped."
+                                + " Try again, or ask over a shorter range.");
+                assertThat(response.headers().firstValue("cache-control")).hasValue("no-store");
+            });
+        } finally {
+            assembly.store().close();
+        }
     }
 
     @Test

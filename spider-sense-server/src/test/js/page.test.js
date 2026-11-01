@@ -3,7 +3,7 @@ import './fake-dom.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pageLoader, skeleton, liveRefresh } from '../../main/resources/public/assets/js/page.js';
-import { loadSignal } from '../../main/resources/public/assets/js/api.js';
+import { getJSON, loadSignal } from '../../main/resources/public/assets/js/api.js';
 
 /** A fetch whose answers the test hands out in any order. */
 function deferred() {
@@ -56,6 +56,44 @@ test('a failure puts the error box in the body, and Try again loads again', asyn
   box.all('button')[0].click();
   assert.equal(calls.length, 2);
   assert.deepEqual(calls[1].args, []);
+});
+
+test('a read the server stopped is a Request failed box in place of the spinner, and Try again loads the page', async () => {
+  const sentence = 'The read took longer than 30 seconds and was stopped. Try again, or ask over a shorter range.';
+  const answers = [
+    { ok: false, status: 503, statusText: 'Service Unavailable', text: async () => JSON.stringify({ error: sentence }) },
+    { ok: true, status: 200, statusText: 'OK', text: async () => '{"rows":[]}' },
+  ];
+  const realFetch = globalThis.fetch;
+  let asked = 0;
+  globalThis.fetch = async () => { asked++; return answers.shift(); };
+  try {
+    const root = document.createElement('main');
+    const panel = document.createElement('section');
+    const layout = skeleton(root, () => [panel]);
+    const painted = [];
+    const paint = (res) => { painted.push(res); layout.build(); };
+    const loader = pageLoader({ fetch: () => getJSON('/api/queries'), paint, body: layout });
+    assert.equal(layout.page.children[0].className, 'loading');
+
+    loader.load();
+    await settle();
+    assert.deepEqual(painted, []);
+    const box = layout.page.children[0];
+    assert.equal(box.className, 'error-box', 'no panel keeps loading');
+    assert.ok(box.textContent.includes('Request failed'));
+    assert.ok(box.textContent.includes(sentence));
+    const [again] = box.all('button');
+    assert.equal(again.textContent, 'Try again');
+
+    again.click();
+    await settle();
+    assert.equal(asked, 2);
+    assert.deepEqual(painted, [{ rows: [] }]);
+    assert.deepEqual(layout.page.children, [panel]);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });
 
 test('onError returning false keeps what is on screen', async () => {
