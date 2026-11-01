@@ -143,8 +143,11 @@ Before and After list the marks of `GET /api/marks` newest first as `name · tim
 Until lists the same marks plus `now`, which is the default.
 The three selectors live in the hash query, so a comparison can be shared as a URL.
 When both are set, the page fetches `GET /api/compare?before&after&until&service`.
-When the URL names neither window, the page takes the two newest marks, the newest as After and the one before it as Before, and fills the selects.
-With fewer than two marks the page says two marks are needed, makes the xref:ui.adoc#top-bar[Mark] button's dialog reachable from there, and shows the CLI's `mark before` line in a copyable block, naming the jar and the `--url` as <<copy-as-markdown,Copy CLI line>> does.
+When the URL leaves a window out, the page fills it from a default pair, the newer mark as After and the older as Before, and never replaces a window the URL names.
+The default pair is the two newest marks a person or an agent made, which are all the marks but the automatic `start` ones.
+Failing that, it is the two newest `start` marks of one service, its previous run and this one: the service of the top bar, or else the service of the newest mark that names one.
+Two `start` marks of different services are never a pair, because services that start together say nothing about a change.
+Failing that, the page says two marks are needed, adds that two can be chosen from the lists when they hold two, makes the xref:ui.adoc#top-bar[Mark] button's dialog reachable from there, and shows the CLI's `mark before` line in a copyable block, naming the jar and the `--url` as <<copy-as-markdown,Copy CLI line>> does.
 
 Four panels follow.
 

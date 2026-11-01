@@ -89,6 +89,20 @@ function markOptions(marks) {
   }));
 }
 
+/**
+ * The pair the page takes when the URL names no window (pages.adoc#compare), from `options`
+ * newest first: the two newest marks somebody made, or else the two newest `start` marks of one
+ * service, its previous run and this one. Services that started together make no such pair.
+ */
+function defaultPair(options, service) {
+  const isStart = (o) => o.mark.name === 'start';
+  const made = options.filter((o) => !isStart(o));
+  const named = options.find((o) => o.mark.service);
+  const owner = service || (named ? named.mark.service : null);
+  const [after, before] = made.length >= 2 ? made : options.filter((o) => isStart(o) && o.mark.service === owner);
+  return before ? { before: before.value, after: after.value } : { before: '', after: '' };
+}
+
 export function render(root, ctx) {
   let data = null;
   let built = false;
@@ -120,7 +134,7 @@ export function render(root, ctx) {
     load();
   }
 
-  /** The three selects, and the two newest marks when the hash named none. */
+  /** The three selects, and the default pair for a window the hash does not name. */
   function paintSelects() {
     const options = markOptions(api.state.marks || []);
     const q = ctx.query();
@@ -132,15 +146,16 @@ export function render(root, ctx) {
       fillOptions(node, [...extra, ...options.map((o) => [o.value, o.label]), ...typed]);
       node.value = chosen || '';
     };
-    const before = q.before || (options[1] ? options[1].value : '');
-    const after = q.after || (options[0] ? options[0].value : '');
+    const pair = defaultPair(options, api.state.service);
+    const before = q.before || pair.before;
+    const after = q.after || pair.after;
     const until = q.until || 'now';
     fillMarkSelect(beforeSelect, before, []);
     fillMarkSelect(afterSelect, after, []);
     fillMarkSelect(untilSelect, until, [['now', 'now']]);
     const hasBothMarks = !!(before && after);
     compareBtn.disabled = !hasBothMarks;
-    // the two newest marks are a choice like any other: it belongs in the URL
+    // the default pair is a choice like any other: it belongs in the URL
     if (hasBothMarks && (!q.before || !q.after)) {
       writingDefaultSelectors = true;
       router.setQuery({ before, after, until }, { defaults: { until: 'now' } });
@@ -152,8 +167,10 @@ export function render(root, ctx) {
   function needMarks() {
     tiles.hidden = true;
     built = false;
+    const listed = (api.state.marks || []).length >= 2;
     fill(body, panel({}, emptyState(
-      'Compare needs two marks: one before the change and one after it. Mark a moment, exercise the application, change the code, mark again.',
+      'Compare needs two marks: one before the change and one after it. Mark a moment, exercise the application, change the code, mark again.'
+        + (listed ? ' Or choose two from the lists above.' : ''),
       h('div', { style: { display: 'grid', gap: '10px', justifyItems: 'center', width: 'min(640px, 100%)' } },
         h('button.btn.btn-primary', { type: 'button', onclick: () => markDialog({ onDone: () => loadMarks() }) }, 'Mark this moment'),
         copyBlock(commandLine('mark before'))))));
