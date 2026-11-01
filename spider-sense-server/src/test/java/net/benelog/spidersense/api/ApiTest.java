@@ -542,6 +542,7 @@ class ApiTest {
             assertThat(overview.getArray("tingles")).isNotEmpty();
             JsonObject tingle = overview.getArray("tingles").get(0).asObject();
             assertThat(tingle.getString("kind")).isIn("slow-request", "slow-query", "error");
+            assertThat(tingle.getLong("count")).isPositive();
             JsonObject series = overview.getObject("series");
             assertThat(series.getArray("requests").size()).isEqualTo(series.getArray("t").size());
             assertThat(series.getArray("p95Ms").size()).isEqualTo(series.getArray("t").size());

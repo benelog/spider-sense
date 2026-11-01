@@ -313,8 +313,8 @@ public final class Codecs {
         return put(object, "durationMs", tingle.durationMs());
     }
 
-    static JsonArray tingles(List<Tingle> tingles) {
-        return each(tingles, Codecs::tingle);
+    static JsonArray tingles(List<Stats.FoldedTingle> tingles) {
+        return each(tingles, folded -> tingle(folded.newest()).put("count", folded.count()));
     }
 
     /** The overview's aligned arrays; percentiles are null in an empty bucket. */

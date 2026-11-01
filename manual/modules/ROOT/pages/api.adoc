@@ -163,7 +163,7 @@ A `: keepalive` comment is sent every 15 s.
   "totals": { "requests": 1200, "errors": 12, "errorRate": 0.01, "rps": 1.33, "p50Ms": 12.1, "p95Ms": 210.4, "p99Ms": 840.0, "maxMs": 1532.4,
               "apdex": 0.93, "histogram": [900, 200, 70, 18, 12] },
   "services": [ <ServiceSummary> ],
-  "tingles": [ <Tingle> ],            // newest first, at most 50, within window
+  "tingles": [ <Tingle> ],            // one per service, kind and title, newest first, at most 50, within window
   "series": {                          // one point per bucket, aligned across arrays, oldest first
     "t": [1758000000000, ...],
     "requests": [12, ...],
@@ -212,8 +212,11 @@ The errors of a time bucket are already in `series.errors`.
 
 [source,json]
 ----
-{ "kind": "slow-request" | "slow-query" | "error", "at": 1758000000000, "service": "…", "title": "GET /orders/report", "detail": "1,532 ms" | "SELECT … FROM …" | "IllegalStateException: …", "traceId": "…", "spanId": "…", "durationMs": 1532.4 }
+{ "kind": "slow-request" | "slow-query" | "error", "at": 1758000000000, "service": "…", "title": "GET /orders/report", "detail": "1,532 ms" | "SELECT … FROM …" | "IllegalStateException: …", "traceId": "…", "spanId": "…", "durationMs": 1532.4, "count": 12 }
 ----
+
+`count` is on the rows of `/api/overview` alone.
+A `tingle` event is one occurrence and carries none (xref:api.adoc#events[Events]).
 
 [#services]
 == Services
@@ -936,6 +939,8 @@ An error request is counted in the fifth histogram slot only, whatever its durat
 === Tingles
 
 Tingles are rows in the `tingle` table, so `/api/overview.tingles` survives a restart and is visible to every Spider Sense process sharing the database.
+That list folds the repeats of one service, kind and title into one entry: the newest of them, with `count` saying how many the window holds.
+The 50 entries are therefore 50 different things, and one busy statement does not push a rarer one out of them.
 The server keeps no in-memory mirror of the last 500, because it would be a second source of truth for the same list.
 A span has at most one tingle of each kind, so a span received again raises no second one, in the list or on the live event stream.
 An error tingle is raised for an entry span that failed, and for any other span carrying an exception event of its own, so a failure that propagated up a trace does not produce one tingle per frame.

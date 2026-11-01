@@ -6,6 +6,8 @@ import java.util.Map;
 
 import org.jspecify.annotations.Nullable;
 
+import net.benelog.spidersense.store.Tingle;
+
 /**
  * The shapes the JSON API answers with, one record per named object in api.adoc.
  *
@@ -52,6 +54,10 @@ public final class Stats {
     @SuppressWarnings("ArrayRecordComponent")
     public record Buckets(long[] t, long[] requests, long[] errors,
             double[] p50Ms, double[] p95Ms, double[] p99Ms, long[][] histogram) {
+    }
+
+    /** One entry of the overview's tingles: the newest of its repeats, and how many the window holds. */
+    public record FoldedTingle(Tingle newest, long count) {
     }
 
     // Arrays rather than lists: the sparkline and the histogram are aligned series the

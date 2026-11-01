@@ -460,10 +460,40 @@ class QueriesTest {
                 .containsExactly("h2:my_management_db_7");
         assertThat(queries.queries(window, null, "total", 100, null)).extracting(Stats.QueryStats::statement)
                 .containsExactly("select * from notes");
-        assertThat(queries.tingles(window, null, 100)).extracting(tingle -> tingle.title())
+        assertThat(queries.tingles(window, null, 100)).extracting(tingle -> tingle.newest().title())
                 .noneMatch(title -> title.contains("CREATE"));
         assertThat(store.sql().count("SELECT COUNT(*) FROM span", List.of())).isEqualTo(2);
         assertThat(store.sql().count("SELECT COUNT(*) FROM trace", List.of())).isEqualTo(1);
+    }
+
+    private void tingle(long at, String kind, String service, String title, String traceId) {
+        store.sql().update("INSERT INTO tingle (at_ms, kind, service, title, detail, trace_id, span_id, duration_ms)"
+                + " VALUES (?, ?, ?, ?, ?, ?, ?, ?)", List.of(at, kind, service, title, "", traceId, spanId(1), 1.0));
+    }
+
+    /**
+     * Repeats of one service, kind and title are one row, the newest of them, counted over the
+     * window rather than over the rows listed, so a rarer tingle stays beside a busy one.
+     */
+    @Test
+    void tinglesFoldRepeatsOfOneServiceKindAndTitleOverTheWindow() {
+        tingle(NOW - 90_000, "slow-query", "orders", "SELECT books", traceId(1));
+        tingle(NOW - 5_000, "error", "orders", "GET /rare", traceId(2));
+        for (int i = 0; i < 60; i++) {
+            tingle(NOW + i, "slow-query", "orders", "SELECT books", traceId(100 + i));
+        }
+        tingle(NOW, "slow-query", "billing", "SELECT books", traceId(3));
+        tingle(NOW, "error", "orders", "SELECT books", traceId(4));
+
+        assertThat(queries.tingles(window, null, 3))
+                .extracting(row -> row.newest().service(), row -> row.newest().kind(), row -> row.newest().traceId(),
+                        Stats.FoldedTingle::count)
+                .containsExactly(tuple("orders", "slow-query", traceId(159), 60L),
+                        tuple("orders", "error", traceId(4), 1L),
+                        tuple("billing", "slow-query", traceId(3), 1L));
+        assertThat(queries.tingles(window, null, 50)).extracting(row -> row.newest().title())
+                .containsExactly("SELECT books", "SELECT books", "SELECT books", "GET /rare");
+        assertThat(queries.tingles(window, "billing", 50)).extracting(Stats.FoldedTingle::count).containsExactly(1L);
     }
 
     /** A call a service makes to its own endpoint is no call to an outside host. */

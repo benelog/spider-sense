@@ -8,10 +8,38 @@ import { chartBox, sparkline } from '../charts.js';
 import { histogramBars, bucketFilter, apdexCell, ERROR_RATE_BAD } from '../buckets.js';
 import { chartModeSwitch, throughputSpec } from '../throughput.js';
 import { statTiles, severityDot, kindChip, goToFinding } from '../widgets.js';
-import { dur, rate, pct, rel, bothTimes, ifRequests } from '../format.js';
+import { dur, rate, pct, rel, bothTimes, ifRequests, count, counted } from '../format.js';
 
 const TINGLE_ICON = { 'slow-request': 'turtle', 'slow-query': 'database', error: 'bolt' };
 const TINGLE_LABEL = { 'slow-request': 'Slow request', 'slow-query': 'Slow query', error: 'Error' };
+
+/** How many rows the feed keeps: as many as the overview's answer can hold (api.adoc#overview). */
+const TINGLE_ROWS = 50;
+
+/** What makes two tingles one row of the feed, and one count of the shell's badge (pages.adoc#overview). */
+export function tingleKey(t) {
+  return JSON.stringify([t.service, t.kind, t.title]);
+}
+
+/**
+ * Tingles, newest first, as the feed's rows: the newest of each key, with `count` the occurrences
+ * of the ones it stands for. An answer's rows carry theirs (api.adoc#tingles), and an event, or a
+ * row of a recording captured before the answer folded them, is one occurrence.
+ */
+function foldTingles(list) {
+  const rows = new Map();
+  for (const t of list) {
+    const held = rows.get(tingleKey(t));
+    if (held) held.count += t.count || 1;
+    else rows.set(tingleKey(t), { ...t, count: t.count || 1 });
+  }
+  return [...rows.values()];
+}
+
+/** The kinds a hash query presses; the chips filter the feed on the client (pages.adoc#overview). */
+function pressedKinds(query) {
+  return new Set(String((query || {}).kind || '').split(',').filter(Boolean));
+}
 
 const FINDINGS_ROWS = 5;
 const FINDINGS_HEIGHT_KEY = 'spidersense.overview.findingsHeight';
@@ -41,6 +69,7 @@ function findingsSkeleton() {
 
 export function render(root, ctx) {
   let tingles = [];
+  let kinds = pressedKinds(ctx.query());
   let lastSeries = {};
   let findingsAnswered = false;
   let findingsScope = '';
@@ -67,7 +96,8 @@ export function render(root, ctx) {
     actions: h('a.link-btn', router.link('/services'), 'All services'),
   }, servicesBody);
   const tingleBody = h('div.tingles', { tabindex: -1, role: 'region', 'aria-label': 'Tingles' });
-  const tinglePanel = panel({ title: 'Tingles', class: 'tingle-panel' }, tingleBody);
+  const kindChips = h('div.f-facet', { role: 'group', 'aria-label': 'Kind' });
+  const tinglePanel = panel({ title: 'Tingles', class: 'tingle-panel', actions: kindChips }, tingleBody);
 
   const layout = skeleton(root, () => [statsRow, findingsPanel, chartRow, servicesPanel, tinglePanel]);
 
@@ -178,43 +208,97 @@ export function render(root, ctx) {
     return node;
   }
 
-  function paintTingles() {
-    renderList(tingleBody, tingles.slice(0, 50), {
-      // A span raises one tingle of a kind at most (api.adoc#tingles), and one trace can raise two
-      // errors in one millisecond: a request and the method that threw inside it.
-      key: (t) => (t.traceId || '') + ':' + (t.spanId || '') + ':' + t.at + ':' + t.kind,
-      create: (t) => tingleRow(t),
-      update: (node, t) => {
-        const when = node.querySelector('.t-when');
-        if (when) { when.textContent = rel(t.at); when.title = bothTimes(t.at); }
+  /** One chip of the feed's filter, as the Findings page's are. Its kind stays; paintKindChip does the rest. */
+  function tingleKindChip(kind) {
+    return h('button.chip.f-chip', {
+      type: 'button',
+      title: 'Only ' + (TINGLE_LABEL[kind] || kind).toLowerCase() + ' rows',
+      onclick: () => {
+        if (kinds.has(kind)) kinds.delete(kind); else kinds.add(kind);
+        router.setQuery({ kind: [...kinds].join(',') }, { quiet: true });
+        paintTingles();
       },
-      enter: (node, t) => { if (t.fresh) node.classList.add('fresh'); },
-    });
-    if (!tingles.length) fill(tingleBody, placeholder('Nothing noteworthy in this window.'));
+    }, TINGLE_LABEL[kind] || kind, h('span.f-chip-count'));
   }
 
-  /** A tingle with a trace is a link to it; one without, as an imported one can be, is plain text. */
+  function paintKindChip(node, { kind, n }) {
+    node.setAttribute('aria-pressed', String(kinds.has(kind)));
+    node.querySelector('.f-chip-count').textContent = count(n);
+    return node;
+  }
+
+  /** Each kind's chip with its rows; a kind this page does not name, or only the URL does, comes after. */
+  function paintKindChips() {
+    const known = new Set([...Object.keys(TINGLE_LABEL), ...tingles.map((t) => t.kind), ...kinds]);
+    renderList(kindChips, [...known].map((kind) => ({ kind, n: tingles.filter((t) => t.kind === kind).length })), {
+      key: (c) => c.kind,
+      create: (c) => paintKindChip(tingleKindChip(c.kind), c),
+      update: paintKindChip,
+    });
+  }
+
+  /** `arrived` is the key of the tingle that just came: its row slides in if it is a new one. */
+  function paintTingles(arrived = null) {
+    paintKindChips();
+    const rows = tingles.filter((t) => !kinds.size || kinds.has(t.kind));
+    const focused = document.activeElement;
+    renderList(tingleBody, rows, {
+      key: tingleKey,
+      create: tingleRow,
+      update: (node, t) => {
+        // A repeat moves its row up, and an element put back starts its animation again.
+        if (node.dataset.count !== String(t.count)) node.classList.remove('fresh');
+        paintTingleRow(node, t);
+      },
+      enter: (node, t) => { if (tingleKey(t) === arrived) node.classList.add('fresh'); },
+    });
+    // The row moved took the focus out with it, which a Live refresh never does (ui.adoc#live-refresh).
+    if (focused !== document.activeElement && tingleBody.contains(focused)) focused.focus({ preventScroll: true });
+    if (!tingles.length) fill(tingleBody, placeholder('Nothing noteworthy in this window.'));
+    else if (!rows.length) fill(tingleBody, placeholder('No tingle of this kind in this window.'));
+  }
+
+  /** A row with a trace is a link to it; one without, as an imported one can be, is plain text. */
   function tingleRow(t) {
-    const open = () => router.openDetail('traces', t.traceId);
-    return h('div.tingle', {
+    const open = () => { if (node.dataset.trace) router.openDetail('traces', node.dataset.trace); };
+    const node = h('div.tingle', {
       'data-kind': t.kind,
       title: TINGLE_LABEL[t.kind] || t.kind,
-      ...(t.traceId ? {
-        tabindex: 0,
-        role: 'link',
-        onclick: open,
-        onkeydown: (e) => { if (e.key === 'Enter') open(); },
-      } : {}),
+      onclick: open,
+      onkeydown: (e) => { if (e.key === 'Enter') open(); },
     },
       h('span.t-icon', icon(TINGLE_ICON[t.kind] || 'bolt')),
       h('div.t-title', serviceChip(t.service), h('span', t.title)),
-      h('span.t-when', { title: bothTimes(t.at) }, rel(t.at)),
-      h('div.t-detail', t.detail || ''));
+      h('div.t-meta', h('b.t-count'), h('span.t-when')),
+      h('div.t-detail'));
+    return paintTingleRow(node, t);
+  }
+
+  /** What a repeat changes in a row: the count, and everything that is the newest occurrence's. */
+  function paintTingleRow(node, t) {
+    node.dataset.count = t.count;
+    if (t.traceId) {
+      node.dataset.trace = t.traceId;
+      node.setAttribute('tabindex', '0');
+      node.setAttribute('role', 'link');
+    } else {
+      for (const name of ['data-trace', 'tabindex', 'role']) node.removeAttribute(name);
+    }
+    const repeats = node.querySelector('.t-count');
+    repeats.hidden = t.count < 2;
+    repeats.textContent = '\u00d7 ' + count(t.count);
+    repeats.title = counted(t.count, 'occurrence') + ' in this window';
+    const when = node.querySelector('.t-when');
+    when.textContent = rel(t.at);
+    when.title = bothTimes(t.at);
+    node.querySelector('.t-detail').textContent = t.detail || '';
+    return node;
   }
 
   /** Brings the feed into view with the focus on it, and only then has the shell reset its badge. */
   function showFeed() {
     feedWanted = false;
+    tingleBody.scrollTop = 0;
     tinglePanel.scrollIntoView({ block: 'start' });
     tingleBody.focus({ preventScroll: true });
     router.setQuery({ focus: '' }, { quiet: true });
@@ -242,7 +326,7 @@ export function render(root, ctx) {
       href: (i) => router.href('/traces', { ...api.sharedQuery(), ...bucketFilter(i) }),
     }));
     paintServices(services);
-    tingles = data.tingles || [];
+    tingles = foldTingles(data.tingles || []);
     paintTingles();
     if (feedWanted) showFeed();
   }
@@ -264,15 +348,15 @@ export function render(root, ctx) {
   return {
     refresh: load,
     // What the badge counts may have come since the page loaded, with Live off above all.
-    openFeed: () => { feedWanted = true; load(); },
+    openFeed: () => { feedWanted = true; kinds = pressedKinds(ctx.query()); load(); },
     onTingle: (t) => {
       // With Live off the feed stays the window the page loaded, as the tiles and the chart do;
       // the shell's badge still counts the tingle (pages.adoc#overview).
       if (!layout.built || !api.state.live) return;
       // The feed is the top bar's service's, as the rest of the page is (pages.adoc#overview).
       if (api.state.service && t.service !== api.state.service) return;
-      tingles = [{ ...t, fresh: true }, ...tingles].slice(0, 50);
-      paintTingles();
+      tingles = foldTingles([t, ...tingles]).slice(0, TINGLE_ROWS);
+      paintTingles(tingleKey(t));
     },
     destroy: () => { loader.destroy(); findingsLoader.destroy(); chart.destroy(); },
   };

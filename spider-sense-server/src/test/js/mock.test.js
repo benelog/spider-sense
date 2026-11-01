@@ -16,6 +16,16 @@ before(async () => {
   console.log = log;
 });
 
+test('the overview\'s tingles are one row per service, kind and title, with how many there are (api.adoc#tingles)', async () => {
+  const { body } = await get('/api/overview');
+  const keys = body.tingles.map((t) => [t.service, t.kind, t.title].join('|'));
+  assert.ok(keys.length > 0);
+  assert.equal(new Set(keys).size, keys.length);
+  assert.ok(body.tingles.some((t) => t.count > 1), 'the mock repeats itself');
+  const times = body.tingles.map((t) => t.at);
+  assert.deepEqual(times, times.slice().sort((a, b) => b - a), 'newest first');
+});
+
 test('a query group, a compare row and a finding say whether the statement was cut', async () => {
   const { body: queries } = await get('/api/queries');
   assert.ok(queries.queries.length > 0);

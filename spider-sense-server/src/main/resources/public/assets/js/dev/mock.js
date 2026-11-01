@@ -438,6 +438,17 @@ traces.sort((a, b) => a.start - b.start);
 logs.sort((a, b) => a.at - b.at);
 tingles.sort((a, b) => a.at - b.at);
 
+/** The newest of each service, kind and title, with how many there are, as api.adoc#tingles says. */
+function foldedTingles(list) {
+  const rows = new Map();
+  for (const t of list.slice().reverse()) {
+    const key = JSON.stringify([t.service, t.kind, t.title]);
+    if (rows.has(key)) rows.get(key).count++;
+    else rows.set(key, { ...t, count: 1 });
+  }
+  return [...rows.values()].slice(0, 50);
+}
+
 // --- live ---------------------------------------------------------------
 
 const listeners = new Set();
@@ -1526,7 +1537,7 @@ const ROUTES = [
         histogram,
       },
       services: SERVICES.map((s) => summaryFor(s.name, w)),
-      tingles: tingles.filter((t) => t.at >= w.from && t.at <= w.to && (!q.service || t.service === q.service)).slice(-50).reverse(),
+      tingles: foldedTingles(tingles.filter((t) => t.at >= w.from && t.at <= w.to && (!q.service || t.service === q.service))),
       series: { t: series.t, requests: series.requests, errors: series.errors, p95Ms: series.p95Ms, histogram: series.histogram },
     };
   }],

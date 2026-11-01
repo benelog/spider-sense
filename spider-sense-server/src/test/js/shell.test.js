@@ -189,6 +189,20 @@ test('the tingles entry carries its name as a title and an aria-label, and the l
   assert.equal(link.getAttribute('aria-label'), 'Tingles, 1 new', 'and the count its badge shows');
 });
 
+test('the badge counts the feed\'s rows since the last reset, not the occurrences (ui.adoc#tingle-badge)', async () => {
+  follow('#/errors');
+  await until(() => main().querySelector('tbody'), 'the Errors page');
+  const badge = document.getElementById('tingle-badge');
+  const tingle = (over) => ({ kind: 'slow-query', at: Date.now(), service: 'silk-bookstore', title: 'SELECT books', detail: '', traceId: 'a1b2', ...over });
+  const start = Number(badge.textContent) || 0;
+  for (let i = 0; i < 5; i++) stream.dispatch('tingle', tingle({ traceId: 'a' + i }));
+  assert.equal(Number(badge.textContent), start + 1, 'five repeats are one row');
+  stream.dispatch('tingle', tingle({ kind: 'error' }));
+  stream.dispatch('tingle', tingle({ service: 'spring-orders' }));
+  stream.dispatch('tingle', tingle({ title: 'SELECT authors' }));
+  assert.equal(Number(badge.textContent), start + 4, 'another kind, service or title is another row');
+});
+
 /** The tingles entry followed, as a click on it is: its own href, which the shell keeps carrying the query. */
 function followEntry() {
   const link = document.getElementById('tingle-link');
@@ -234,6 +248,16 @@ test('the tingles entry on the Overview itself keeps the page, shows the feed ag
   await shown();
   await shown();
   follow('#/');
+  await until(() => main().querySelector('.tingles'), 'the Overview');
+});
+
+test('a repeat after a reset counts again (ui.adoc#tingle-badge)', async () => {
+  const badge = document.getElementById('tingle-badge');
+  const again = { kind: 'error', at: Date.now(), service: 'spring-orders', title: 'GET /b', detail: '', traceId: 'a1b2' };
+  stream.dispatch('tingle', again);
+  assert.equal(badge.textContent, '1', 'the row shown before is new again');
+  followEntry();
+  await until(() => badge.hidden, 'the feed to be shown');
 });
 
 test('the tingles entry leaves the count alone when the Overview cannot show the feed (ui.adoc#tingle-badge)', async () => {

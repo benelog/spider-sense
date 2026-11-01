@@ -655,6 +655,189 @@ test('two error tingles of one trace and one millisecond are two entries, in ord
   });
 });
 
+/** A tingle of the feed tests: one repeat of `title`, or what `over` makes of it. */
+const repeat = (title, at, over = {}) => ({ kind: 'slow-query', service: 'shop', title, detail: title + ' at ' + at, at, traceId: String(at).padStart(32, '0'), spanId: 'a'.repeat(16), ...over });
+
+/** The feed's rows as `title × n`, top to bottom. */
+const feed = (root) => root.querySelectorAll('.tingle').map((t) => {
+  const repeats = t.querySelector('.t-count');
+  return t.querySelector('.t-title').children.at(-1).textContent + (repeats.hidden ? '' : ' ' + repeats.textContent);
+});
+
+test('the Overview feed folds repeats of one service, kind and title into one row with the newest time (pages.adoc#overview)', async () => {
+  const now = Date.now();
+  await withAnswer('/api/overview', (body) => ({
+    ...body,
+    tingles: [
+      repeat('SELECT books', now - 1000),
+      repeat('GET /rare', now - 2000, { kind: 'error' }),
+      repeat('SELECT books', now - 3000),
+      repeat('SELECT books', now - 4000, { service: 'other' }),
+      repeat('SELECT books', now - 5000, { kind: 'error' }),
+      repeat('SELECT books', now - 6000, { count: 40 }),
+    ],
+  }), async () => {
+    const { root, instance } = await visit('overview');
+    assert.deepEqual(feed(root), ['SELECT books × 42', 'GET /rare', 'SELECT books', 'SELECT books']);
+    const [row] = root.querySelectorAll('.tingle');
+    assert.equal(row.querySelector('.t-detail').textContent, 'SELECT books at ' + (now - 1000), 'the newest occurrence speaks for the row');
+    assert.equal(row.querySelector('.t-count').title, '42 occurrences in this window');
+    assert.equal(row.querySelector('.t-when').textContent, '1 s ago');
+    const went = [];
+    const hash = Object.getOwnPropertyDescriptor(location, 'hash');
+    Object.defineProperty(location, 'hash', { configurable: true, get: hash.get, set: (v) => went.push(v) });
+    row.click();
+    Object.defineProperty(location, 'hash', hash);
+    assert.deepEqual(went, ['#/traces/' + String(now - 1000).padStart(32, '0')], 'and the row opens its trace');
+    instance.destroy();
+  });
+});
+
+test('with Live on a tingle folds into its row, which moves to the top without sliding, and a new row slides in (pages.adoc#overview)', async () => {
+  const now = Date.now();
+  await withAnswer('/api/overview', (body) => ({
+    ...body, tingles: [repeat('newer', now - 1000), repeat('older', now - 2000, { count: 3 })],
+  }), async () => {
+    api.state.live = true;
+    const { root, instance } = await visit('overview');
+    try {
+      const rowOf = (text) => root.querySelectorAll('.tingle').find((t) => t.textContent.includes(text));
+      const older = rowOf('older');
+      instance.onTingle(repeat('older', now));
+      assert.deepEqual(feed(root), ['older × 4', 'newer']);
+      assert.equal(rowOf('older'), older, 'the same row');
+      assert.equal(older.classList.contains('fresh'), false);
+      assert.equal(older.querySelector('.t-when').textContent, 'now');
+      assert.equal(older.querySelector('.t-detail').textContent, 'older at ' + now);
+
+      instance.onTingle(repeat('another', now + 1));
+      assert.deepEqual(feed(root), ['another', 'older × 4', 'newer']);
+      assert.equal(rowOf('another').classList.contains('fresh'), true, 'a new row slides in');
+
+      instance.onTingle(repeat('another', now + 2));
+      assert.deepEqual(feed(root), ['another × 2', 'older × 4', 'newer']);
+      assert.equal(rowOf('another').classList.contains('fresh'), false, 'a repeat does not slide it in again');
+    } finally {
+      api.state.live = false;
+      instance.destroy();
+    }
+  });
+});
+
+test('a row keeps the focus when a repeat moves it to the top (ui.adoc#live-refresh)', async () => {
+  const now = Date.now();
+  await withAnswer('/api/overview', (body) => ({
+    ...body, tingles: [repeat('newer', now - 1000), repeat('older', now - 2000)],
+  }), async () => {
+    api.state.live = true;
+    const { root, instance } = await visit('overview');
+    try {
+      const older = root.querySelectorAll('.tingle')[1];
+      older.focus();
+      const list = older.parentNode;
+      const insertBefore = list.insertBefore;
+      list.insertBefore = function (node, next) {
+        if (node === older) document.activeElement = document.body;   // a browser takes the focus off what it moves
+        return insertBefore.call(this, node, next);
+      };
+      instance.onTingle(repeat('older', now));
+      assert.equal(document.activeElement, older);
+    } finally {
+      api.state.live = false;
+      instance.destroy();
+    }
+  });
+});
+
+test('a row whose newest occurrence has a trace is a link, and one whose newest has none is plain text (pages.adoc#overview)', async () => {
+  const now = Date.now();
+  await withAnswer('/api/overview', (body) => ({
+    ...body, tingles: [repeat('imported', now - 1000, { traceId: null, spanId: null })],
+  }), async () => {
+    api.state.live = true;
+    const { root, instance } = await visit('overview');
+    try {
+      const row = root.querySelector('.tingle');
+      assert.equal(row.getAttribute('role'), null);
+      row.click();
+      instance.onTingle(repeat('imported', now));
+      assert.equal(row.getAttribute('role'), 'link');
+      assert.equal(row.getAttribute('tabindex'), '0');
+      instance.onTingle(repeat('imported', now + 1, { traceId: null, spanId: null }));
+      assert.equal(row.getAttribute('role'), null);
+      assert.equal(row.getAttribute('tabindex'), null);
+    } finally {
+      api.state.live = false;
+      instance.destroy();
+    }
+  });
+});
+
+test('the feed filters by kind: the counts stay, the choice lives in the hash, and a kind only the URL names can be released (pages.adoc#overview)', async () => {
+  const now = Date.now();
+  await withAnswer('/api/overview', (body) => ({
+    ...body,
+    tingles: [repeat('a', now - 1000), repeat('b', now - 2000, { kind: 'error' }), repeat('c', now - 3000, { kind: 'error', count: 9 })],
+  }), async () => {
+    const page = await import(JS + 'pages/overview.js');
+    const root = document.createElement('main');
+    document.body.replaceChildren(root);
+    api.state.service = '';
+    const instance = page.render(root, pageContext({}));
+    await until(() => root.querySelector('.tingle'), 'the feed');
+    const chips = () => root.querySelectorAll('.tingle-panel .f-chip');
+    const named = (text) => chips().find((c) => c.textContent.startsWith(text));
+    assert.deepEqual(chips().map((c) => c.textContent), ['Slow request0', 'Slow query1', 'Error2']);
+    assert.deepEqual(chips().map((c) => c.getAttribute('aria-pressed')), ['false', 'false', 'false']);
+    named('Error').click();
+    assert.deepEqual(feed(root), ['b', 'c × 9']);
+    assert.equal(named('Error').getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(chips().map((c) => c.textContent), ['Slow request0', 'Slow query1', 'Error2'], 'a press does not change the counts');
+    assert.equal(router.currentRoute().query.kind, 'error');
+    named('Slow query').click();
+    assert.deepEqual(feed(root), ['a', 'b', 'c × 9'], 'several can be pressed');
+    assert.equal(router.currentRoute().query.kind, 'error,slow-query');
+    named('Slow query').click();
+    named('Error').click();
+    named('Slow request').click();
+    assert.deepEqual(feed(root), []);
+    assert.equal(root.querySelector('.tingles').textContent, 'No tingle of this kind in this window.');
+    named('Slow request').click();
+    assert.equal(router.currentRoute().query.kind, undefined, 'and all of them released leaves the hash as it was');
+    instance.destroy();
+
+    const other = document.createElement('main');
+    document.body.replaceChildren(other);
+    const reopened = page.render(other, { ...pageContext({}), query: () => ({ kind: 'from-a-newer-server' }) });
+    await until(() => other.querySelector('.tingles div'), 'the feed');
+    const newer = other.querySelectorAll('.tingle-panel .f-chip').find((c) => c.textContent === 'from-a-newer-server0');
+    assert.equal(newer.getAttribute('aria-pressed'), 'true');
+    reopened.destroy();
+  });
+});
+
+test('a tingle of a kind no chip presses joins its row out of sight (pages.adoc#overview)', async () => {
+  const now = Date.now();
+  await withAnswer('/api/overview', (body) => ({ ...body, tingles: [repeat('a', now - 1000)] }), async () => {
+    api.state.live = true;
+    const page = await import(JS + 'pages/overview.js');
+    const root = document.createElement('main');
+    document.body.replaceChildren(root);
+    api.state.service = '';
+    const instance = page.render(root, { ...pageContext({}), query: () => ({ kind: 'error' }) });
+    try {
+      await until(() => root.querySelector('.tingles div'), 'the feed');
+      instance.onTingle(repeat('a', now));
+      assert.deepEqual(feed(root), []);
+      instance.onTingle(repeat('b', now, { kind: 'error' }));
+      assert.deepEqual(feed(root), ['b']);
+    } finally {
+      api.state.live = false;
+      instance.destroy();
+    }
+  });
+});
+
 test('the Overview opened by the tingles entry shows the feed when it has painted, once (ui.adoc#tingle-badge)', async () => {
   const page = await import(JS + 'pages/overview.js');
   const root = document.createElement('main');

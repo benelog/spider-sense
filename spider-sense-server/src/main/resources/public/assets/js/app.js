@@ -53,7 +53,8 @@ const shell = {};
 let active = null;          // { module, instance, navKey }
 let liveTimer = null;
 let events = null;
-let tingleCount = 0;
+// The feed's rows a tingle came for since the last reset, which is what the badge counts.
+const tingleRows = new Set();
 
 // --- theme ---------------------------------------------------------------
 
@@ -364,15 +365,16 @@ function clearDataDialog() {
 // --- live events ---------------------------------------------------------
 
 function updateBadge() {
-  const shown = tingleCount > 99 ? '99+' : String(tingleCount);
-  shell.tingleBadge.hidden = tingleCount === 0;
+  const count = tingleRows.size;
+  const shown = count > 99 ? '99+' : String(count);
+  shell.tingleBadge.hidden = count === 0;
   shell.tingleBadge.textContent = shown;
   // The entry's aria-label stands in for its text, the badge's included, so it says the count too (ui.adoc#layout).
-  document.getElementById('tingle-link').setAttribute('aria-label', tingleCount ? 'Tingles, ' + shown + ' new' : 'Tingles');
+  document.getElementById('tingle-link').setAttribute('aria-label', count ? 'Tingles, ' + shown + ' new' : 'Tingles');
 }
 
 function resetBadge() {
-  tingleCount = 0;
+  tingleRows.clear();
   updateBadge();
 }
 
@@ -396,7 +398,7 @@ function connectEvents() {
   events.addEventListener('tingle', (ev) => {
     let data = null;
     try { data = JSON.parse(ev.data); } catch (e) { return; }
-    tingleCount++;
+    tingleRows.add(overview.tingleKey(data));
     updateBadge();
     pulse();
     if (active && active.instance && active.instance.onTingle) {

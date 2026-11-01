@@ -1482,18 +1482,27 @@ public final class Queries {
 
     // --- tingles, logs, dependencies -----------------------------------------
 
-    /** The newest tingles of the window, of one service when {@code service} names one. */
-    public List<Tingle> tingles(Window window, @Nullable String service, int limit) {
+    /**
+     * The window's tingles, of one service when {@code service} names one, one row for all the
+     * repeats of a service, kind and title: the newest of them, and how many the window holds, so
+     * one busy statement neither fills the list nor pushes out what is rarer (api.adoc#tingles).
+     * The window functions read the narrow columns alone, and the row joins on its id.
+     */
+    public List<Stats.FoldedTingle> tingles(Window window, @Nullable String service, int limit) {
         Where where = new Where("at_ms BETWEEN ? AND ?", window.from(), window.to());
         if (service != null) {
             where = where.and("service = ?", service);
         }
-        return sql.query("SELECT * FROM tingle WHERE " + where.sql()
-                        + " ORDER BY at_ms DESC, id DESC LIMIT " + Math.max(1, limit),
+        return sql.query("SELECT t.*, f.occurrences FROM tingle t JOIN ("
+                        + "SELECT id, COUNT(*) OVER (PARTITION BY service, kind, title) AS occurrences,"
+                        + " ROW_NUMBER() OVER (PARTITION BY service, kind, title ORDER BY at_ms DESC, id DESC) AS nth"
+                        + " FROM tingle WHERE " + where.sql() + ") f ON t.id = f.id WHERE f.nth = 1"
+                        + " ORDER BY t.at_ms DESC, t.id DESC LIMIT " + Math.max(1, limit),
                 where.params(),
-                rs -> new Tingle(rs.getString("kind"), rs.getLong("at_ms"), rs.getString("service"),
-                        rs.getString("title"), rs.getString("detail"), rs.getString("trace_id"),
-                        rs.getString("span_id"), rs.getDouble("duration_ms")));
+                rs -> new Stats.FoldedTingle(new Tingle(rs.getString("kind"), rs.getLong("at_ms"),
+                        rs.getString("service"), rs.getString("title"), rs.getString("detail"),
+                        rs.getString("trace_id"), rs.getString("span_id"), rs.getDouble("duration_ms")),
+                        rs.getLong("occurrences")));
     }
 
     public List<LogRecord> logs(LogFilter filter) {

@@ -191,8 +191,8 @@ Every access to the storage is wrapped in `try`, so a browser that refuses stora
 Live::
 The page re-fetches every 5 seconds, and the `to` of the window moves with the clock.
 The server's `stats` event (xref:api.adoc#events[Events]) drives a "spans/s" readout beside the toggle.
-Every `tingle` event increments the badge on the sidebar's `tingles` entry.
-It is prepended to the Overview feed without a refetch, unless the top bar names another service.
+Every `tingle` event reaches the badge on the sidebar's `tingles` entry (<<tingle-badge,The tingle badge>>).
+It folds into the Overview feed without a refetch, unless the top bar names another service.
 
 [#time-series-charts]
 == Time-series charts
@@ -227,8 +227,9 @@ A page therefore never fetches them itself, and every chart gets them for free.
 [#tingle-badge]
 == The tingle badge
 
-When a `tingle` event arrives, the accent-coloured sensing arcs of the logo in the sidebar pulse once, a 600 ms CSS animation, and the badge on the sidebar's `tingles` entry counts up.
+When a `tingle` event arrives, the accent-coloured sensing arcs of the logo in the sidebar pulse once, a 600 ms CSS animation.
 The arcs pulse once, not continuously: the tingle is a signal, not a decoration.
+The badge on the sidebar's `tingles` entry counts rows of the xref:pages.adoc#overview[feed] rather than occurrences: one service, kind and title counts once since the last reset, however often it repeats.
 The pulse respects a reduced-motion preference.
 
 The entry opens the Overview scrolled to the xref:pages.adoc#overview[Tingles] feed, with the focus on the feed, from any page and from the Overview itself.

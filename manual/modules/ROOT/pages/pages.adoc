@@ -59,10 +59,19 @@ Below 900 px the chart and the summary stack.
 A click opens the service page.
 
 . *Tingles*: the feed of slow requests, slow queries and errors, newest first.
-Each entry has an icon for its kind (a turtle for a slow request, a database for a slow query, a bolt for an error), the service chip, a title, a detail, and a relative time.
+Repeats of one service, kind and title fold into one row, so one busy statement takes one row (xref:api.adoc#tingles[Tingles]).
+Each row has an icon for its kind (a turtle for a slow request, a database for a slow query, a bolt for an error), the service chip, a title, a detail, and a relative time.
+A row of several occurrences adds `× n`, and its time, detail and trace are the newest occurrence's.
 A click opens the trace.
 A tingle without a trace, as an imported one can be, is plain text: it takes no focus and no click.
-With Live on, new tingles are prepended with a 300 ms slide.
+The panel is 420 px high at most, and the feed scrolls inside it.
++
+Chips in the panel head narrow the feed by kind, and look and act as the Findings page's do: each carries its count of rows, which a press does not change, and several can be pressed.
+A value the URL names and no row holds appears as a pressed chip at `0`.
+The chips filter on the client, and the choice lives in the hash query as `kind=error,slow-query`, a key of the page's own that no internal link carries.
+With no row of the pressed kinds the feed says `No tingle of this kind in this window.`
++
+With Live on, a new tingle folds into its row, which moves to the top with its count raised, and a tingle with no row yet is prepended with a 300 ms slide.
 With Live off the feed stays as the page loaded it, as the tiles and the chart do, and only the badge on the sidebar's tingles entry counts the new ones.
 
 Before any service has sent anything, the page shows the logo large, one sentence, and the content of the xref:ui.adoc#dialogs[How to send data] dialog inline: the `-javaagent` line, the `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_PROTOCOL` pair, and a `curl` for OTLP/JSON.
