@@ -7,6 +7,7 @@
 #   scripts/demo-shared.sh            build first, then run
 #   scripts/demo-shared.sh --no-build run what is already built
 #   RPS=8 scripts/demo-shared.sh      load generator rate (default 4)
+#   SPIDERSENSE_DB=<path> ...         keep the rows in that file, not under ~/db/spider-sense
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -50,7 +51,7 @@ wait_for() {   # wait_for <url> <name>
 }
 
 echo "Spider Sense (standalone) -> $LOGS/spider-sense.log"
-java -jar "$SENSE_JAR" --port="$SENSE_PORT" >"$LOGS/spider-sense.log" 2>&1 &
+java -jar "$SENSE_JAR" --port="$SENSE_PORT" ${SPIDERSENSE_DB:+--db="$SPIDERSENSE_DB"} >"$LOGS/spider-sense.log" 2>&1 &
 pids+=($!)
 wait_for "http://127.0.0.1:$SENSE_PORT/api/status" "Spider Sense"
 

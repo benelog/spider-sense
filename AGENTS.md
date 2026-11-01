@@ -61,6 +61,7 @@ npm install && npm run docs                       # the manual as a site, into b
 npm test                                          # the UI tests (node --test over spider-sense-server/src/test/js)
 scripts/demo-shared.sh                            # one standalone Spider Sense (:4000) all four example apps forward to, plus the load generator
 scripts/demo.sh                                   # each example app with its own embedded Spider Sense (:4000 to :4003)
+scripts/screenshots.sh                            # the pictures under manual/modules/ROOT/images, from the shared demo (needs Playwright)
 ```
 
 Ports: silk-bookstore 8081 (embedded Spider Sense 4000), spring-orders 8082 (4001), servlet-warehouse 8083 (4002), batch-worker no HTTP port (4003); the shared standalone Spider Sense also uses 4000.
