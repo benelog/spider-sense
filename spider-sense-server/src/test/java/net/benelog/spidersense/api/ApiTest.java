@@ -303,6 +303,19 @@ class ApiTest {
             assertThat(child.getString("parentSpanId")).isEqualTo(ROOT);
             assertThat(child.getString("category")).isEqualTo("db");
             assertThat(child.getBoolean("slow")).isTrue();
+            // Each id is the one the group's own route answers, and null when the span has no such group.
+            assertThat(client.get("/api/endpoints/" + root.getString("endpointId") + windowQuery())
+                    .statusCode()).isEqualTo(200);
+            assertThat(root.get("queryId").isNull()).isTrue();
+            assertThat(root.get("errorId").isNull()).isTrue();
+            assertThat(client.get("/api/queries/" + child.getString("queryId") + windowQuery())
+                    .statusCode()).isEqualTo(200);
+            assertThat(child.get("endpointId").isNull()).isTrue();
+            assertThat(child.get("errorId").isNull()).isTrue();
+            JsonObject failed = json(client.get("/api/traces/" + FAILING_TRACE)).getArray("spans")
+                    .get(0).asObject();
+            assertThat(client.get("/api/errors/" + failed.getString("errorId") + windowQuery())
+                    .statusCode()).isEqualTo(200);
 
             assertThat(client.get("/api/traces/" + "f".repeat(32)).statusCode()).isEqualTo(404);
         });

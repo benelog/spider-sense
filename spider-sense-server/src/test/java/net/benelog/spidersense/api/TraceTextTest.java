@@ -37,7 +37,7 @@ class TraceTextTest {
 
     private static Queries.TraceDetail trace(List<SpanRecord> spans) {
         return new Queries.TraceDetail(TRACE, 1_700_000_000_000L, 1_700_000_000_100L, 100.0,
-                List.of("orders"), spans, List.of());
+                List.of("orders"), spans, List.of(), Map.of());
     }
 
     /** The span lines of a rendering: every line after the column header. */
@@ -112,7 +112,7 @@ class TraceTextTest {
         SpanRecord root = new SpanRecord(TRACE, "0000000000000001", null, "line\nbreak svc", "GET /y",
                 "SERVER", BASE_NS, BASE_NS + 10_000_000L, "UNSET", null, Map.of(), List.of(), "test");
         Queries.TraceDetail trace = new Queries.TraceDetail(TRACE, 1_700_000_000_000L, 1_700_000_000_010L,
-                10.0, List.of("line\nbreak svc", "orders"), List.of(root), List.of());
+                10.0, List.of("line\nbreak svc", "orders"), List.of(root), List.of(), Map.of());
 
         String text = Text.trace(trace, TINGLES, FRAMES, false);
 

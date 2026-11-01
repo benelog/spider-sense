@@ -215,6 +215,9 @@ function makeSpan(o) {
     summary: o.summary || o.name,
     slow: !!o.slow,
     error: !!o.error,
+    endpointId: o.endpointId || null,
+    queryId: o.queryId || null,
+    errorId: o.errorId || null,
   };
 }
 
@@ -231,6 +234,7 @@ function dbSpan(q, parent, start, service, slowBoost) {
     durationMs: ms,
     category: 'db',
     summary: q.operation + ' ' + q.table,      // SpanRecord.summary(), api.adoc#span
+    queryId: q.queryId,
     slow,
     scope: 'io.opentelemetry.jdbc',
     attributes: {
@@ -287,7 +291,7 @@ function makeTrace(at) {
     remoteSpans.unshift(makeSpan({
       spanId: serverId, parentSpanId: clientId, service: remote.service,
       name: remote.name, kind: 'SERVER', start: remoteStart, durationMs: remoteDur,
-      category: 'http', summary: remote.name + ' → 200',
+      category: 'http', summary: remote.name + ' → 200', endpointId: remote.endpointId,
       scope: 'io.opentelemetry.spider-silk',
       attributes: {
         'http.request.method': remote.method, 'http.route': remote.route,
@@ -328,6 +332,8 @@ function makeTrace(at) {
     spanId: rootId, service: ep.service, name: ep.name, kind: 'SERVER',
     start: at, durationMs: total, category: 'http',
     summary: ep.name + ' → ' + statusCode,
+    endpointId: ep.endpointId,
+    errorId: errorDef ? errorDef.errorId : null,
     status: isError ? 'ERROR' : 'UNSET',
     statusMessage: isError ? errorDef.sample : null,
     slow, error: isError,

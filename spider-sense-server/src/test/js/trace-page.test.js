@@ -127,6 +127,56 @@ test('a trace of no length draws its spans at the start and reads them as 0% of 
   instance.destroy();
 });
 
+const drawerLinks = () => document.querySelector('.drawer-head').querySelectorAll('a')
+  .map((a) => ({ text: a.textContent, ghost: a.classList.contains('btn-ghost'), href: a.getAttribute('href'), title: a.getAttribute('title') }));
+
+test('the drawer\'s head links to the groups the span belongs to, with the top bar\'s query', async () => {
+  // Spans as new as the page, which a test near the epoch is not: the window holds them.
+  const now = Date.now();
+  const recent = (id, parent, ids) => span(id, parent, 0, 4, { start: now - 1000, ...ids });
+  api.state.service = 'web';
+  api.state.range = '1h';
+  const { root, instance } = await open('grouped', 4, [
+    recent('entry', null, { endpointId: 'e1', queryId: null, errorId: 'x1' }),
+    recent('select', 'entry', { endpointId: null, queryId: 'q1', errorId: 'x2' }),
+    recent('plain', 'entry', { endpointId: null, queryId: null, errorId: null }),
+  ]);
+  const rows = root.querySelectorAll('.wf-row');
+
+  rows[0].click();
+  assert.deepEqual(drawerLinks(), [
+    { text: 'Endpoint', ghost: true, href: '#/endpoints/e1?service=web&range=1h', title: 'Open the endpoint page' },
+    { text: 'Error', ghost: true, href: '#/errors/x1?service=web&range=1h', title: 'Open the error page' },
+  ]);
+
+  rows[1].click();
+  assert.deepEqual(drawerLinks().map((l) => l.text), ['Query', 'Error']);
+  assert.equal(drawerLinks()[0].href, '#/queries/q1?service=web&range=1h');
+
+  rows[2].click();
+  assert.deepEqual(drawerLinks(), [], 'a span in no group has no link');
+  assert.equal(document.querySelector('.drawer-actions'), null);
+  instance.destroy();
+  api.state.service = '';
+  api.state.range = api.DEFAULT_RANGE;
+});
+
+test('a span the top bar\'s window no longer holds links with the narrowest range that does', async () => {
+  const now = Date.now();
+  const { root, instance } = await open('older', 4, [span('old', null, 0, 4, { start: now - 40 * 60_000, queryId: 'q1' })]);
+  root.querySelector('.wf-row').click();
+  assert.equal(drawerLinks()[0].href, '#/queries/q1?range=1h');
+  instance.destroy();
+});
+
+test('a span from a recording made before the groups has no link, and the head reads as it did', async () => {
+  const { root, instance } = await open('recorded', 4, [span('root', null, 0, 4)]);
+  root.querySelector('.wf-row').click();
+  assert.deepEqual(drawerLinks(), []);
+  assert.equal(document.querySelector('.drawer-actions'), null);
+  instance.destroy();
+});
+
 test('the span drawer gives the scope name last, after the attributes and the events', async () => {
   const failed = span('root', null, 0, 4, {
     error: true, status: 'ERROR', attributes: { 'http.route': '/items' },

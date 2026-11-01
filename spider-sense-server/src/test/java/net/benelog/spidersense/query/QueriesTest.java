@@ -457,6 +457,29 @@ class QueriesTest {
                 .containsExactly("user -> svc:warehouse 1");
     }
 
+    /**
+     * A failed span of an ignored endpoint's request holds an error id, and no group lists it, so a
+     * link from the span would lead nowhere: neither the ignored span nor one under it names it.
+     */
+    @Test
+    void aFailedSpanOfAnIgnoredEndpointBelongsToNoErrorGroup() {
+        Span.Builder health = Otlp.failing(Otlp.span(traceId(1), spanId(1), "GET /health",
+                Span.SpanKind.SPAN_KIND_SERVER, NOW, 3, Otlp.attr("http.request.method", "GET"),
+                Otlp.attr("http.route", "/health")), "java.lang.IllegalStateException", "down", "at Health.check");
+        Span.Builder probe = Otlp.failing(Otlp.child(health, spanId(2), "SELECT 1", Span.SpanKind.SPAN_KIND_CLIENT,
+                NOW + 1, 1, Otlp.attr("db.system", "h2"), Otlp.attr("db.statement", "select 1")),
+                "java.sql.SQLException", "closed", "at Health.probe");
+        decoder.ingest(Otlp.traces(Otlp.service("warehouse"), health, probe));
+        flush();
+
+        assertThat(queries.errors(window, null, 100, null)).isEmpty();
+        Queries.TraceDetail trace = queries.trace(traceId(1));
+        assertThat(trace).isNotNull();
+        assertThat(trace.spans()).extracting(span -> trace.groupsOf(span).errorId()).containsOnlyNulls();
+        assertThat(trace.groupsOf(trace.spans().get(0)).endpointId()).as("an ignored endpoint has no page").isNull();
+        assertThat(trace.groupsOf(trace.spans().get(1)).queryId()).as("the query page lists every caller").isNotNull();
+    }
+
     /** A message a service consumes itself still went through the broker: the destination is on the map. */
     @Test
     void aQueueAServiceProducesToAndConsumesFromIsOnTheMap() {

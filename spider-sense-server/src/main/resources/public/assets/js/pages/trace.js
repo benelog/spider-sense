@@ -32,6 +32,26 @@ export function rangeHolding(at, now = Date.now()) {
   return range ? range.id : 'all';
 }
 
+/** The groups a span can belong to, each with a page, named as the Findings row names them. */
+const SPAN_GROUPS = [
+  { key: 'queryId', kind: 'queries', label: 'Query', title: 'Open the query page' },
+  { key: 'endpointId', kind: 'endpoints', label: 'Endpoint', title: 'Open the endpoint page' },
+  { key: 'errorId', kind: 'errors', label: 'Error', title: 'Open the error page' },
+];
+
+/**
+ * A link to each group the span belongs to (pages.adoc#span-drawer). A group's page answers over
+ * the top bar's window and has nothing to say outside it, so a span the window no longer holds
+ * takes the narrowest range that does.
+ */
+function groupLinks(span) {
+  const own = span.start < api.windowFor().from ? { range: rangeHolding(span.start) } : {};
+  return SPAN_GROUPS.filter(({ key }) => span[key]).map(({ key, kind, label, title }) => h('a.btn.btn-ghost', {
+    ...router.link(router.detailPath(kind, span[key]), own),
+    title,
+  }, label));
+}
+
 /** The line a span reads as: its summary, or its name when it has none. */
 function summaryOf(span) {
   return span.summary || span.name;
@@ -275,6 +295,7 @@ export function render(root, ctx) {
     drawer({
       title: span.name,
       subtitle: span.service + ' · ' + span.kind,
+      actions: groupLinks(span),
       body: spanBody(span),
       onClose: () => { selectedSpan = null; router.setQuery({ span: '' }); },
     });

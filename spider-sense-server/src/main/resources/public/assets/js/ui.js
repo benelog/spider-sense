@@ -626,7 +626,7 @@ function within(node, el) {
  * Opens the drawer and moves the focus into it; closing it gives the focus back to what had it
  * before, the row that opened it, when the focus was still in the drawer.
  */
-export function drawer({ title, subtitle, body, onClose }) {
+export function drawer({ title, subtitle, actions, body, onClose }) {
   const active = document.activeElement;
   // a drawer opened from inside another returns to the first one's opener
   const opener = drawerNode && within(drawerNode, active) ? drawerOpener : active;
@@ -635,7 +635,8 @@ export function drawer({ title, subtitle, body, onClose }) {
   drawerBodyNode = h('div.drawer-body', body);
   drawerNode = h('aside.drawer', { role: 'dialog', 'aria-modal': 'false', 'aria-label': title || 'Details', tabindex: '-1' },
     h('header.drawer-head',
-      h('div.drawer-titles', h('h2.drawer-title', title || ''), subtitle ? h('div.drawer-sub', subtitle) : null),
+      h('div.drawer-titles', h('h2.drawer-title', title || ''), subtitle ? h('div.drawer-sub', subtitle) : null,
+        actions && actions.length ? h('div.drawer-actions', actions) : null),
       iconButton('close', 'Close details', close)),
     drawerBodyNode);
   drawerCloser = onClose;

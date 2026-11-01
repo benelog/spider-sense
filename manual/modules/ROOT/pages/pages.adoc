@@ -404,6 +404,9 @@ The expanded runs stay across a Live refresh and are the same in the profile.
 image::span-drawer.jpg[The span drawer with the SQL statement and every attribute,800]
 
 The drawer opens on the right, 420 px wide, with the span's name, service and kind, its timing (start offset, duration, share of the trace, self time), and its status.
+Its head links to the groups the span belongs to (xref:api.adoc#span[Span]), named as the <<findings,Findings row>> names them: *Query*, *Endpoint* and *Error*.
+A span in no group has no link.
+A link carries the top bar's query, but a span the top bar's window no longer holds takes the narrowest range that does, since a group's page answers over its window.
 A database span's statement comes next, under its key, `db.statement` or `db.query.text`, with a *Copy* button.
 It is pretty-printed: SQL keywords uppercased, and a line break before each major clause and after a `--` comment.
 Apart from those line breaks, the printer puts a space only where the statement had one, so an operator such as `>=` or `::`, a placeholder such as `$1` or `:id`, and a name in any script stay whole.

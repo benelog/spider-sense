@@ -77,7 +77,7 @@ class TraceDiffTest {
                 List.of("spring-orders"), spans,
                 List.of(new LogRecord(1, 1_700_000_000_100L, "spring-orders", "INFO", 9,
                         "loading order 42", "orders.OrderService", A, "0000000000000002",
-                        Map.of())));
+                        Map.of())), Map.of());
     }
 
     /** The fixed version: one statement, one lookup that was not there before. */
@@ -93,7 +93,7 @@ class TraceDiffTest {
         spans.add(span(B, "0000000000000005", "0000000000000001", "CacheLookup", "INTERNAL", 30, 1,
                 Map.of()));
         return new Queries.TraceDetail(B, 1_700_000_000_000L, 1_700_000_000_040L, 40.0,
-                List.of("spring-orders"), spans, List.of());
+                List.of("spring-orders"), spans, List.of(), Map.of());
     }
 
     private static String diff(Queries.TraceDetail a, Queries.TraceDetail b, boolean full) {
@@ -236,7 +236,7 @@ class TraceDiffTest {
                 Map.of("url.full", "http://localhost:8081/api/books/87",
                         "http.request.method", "GET", "http.response.status_code", 200L)));
         Queries.TraceDetail b = new Queries.TraceDetail(B, a.start(), a.end(), a.durationMs(),
-                a.services(), spans, List.of());
+                a.services(), spans, List.of(), Map.of());
 
         String text = diff(a, b, false);
 

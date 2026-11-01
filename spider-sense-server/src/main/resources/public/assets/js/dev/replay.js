@@ -249,6 +249,9 @@ function span(r) {
     summary: summary(r),
     slow: bool(r.slow),
     error: bool(r.error),
+    endpointId: r.endpoint_id || null,
+    queryId: r.query_id || null,
+    errorId: r.error_id || null,
   };
 }
 

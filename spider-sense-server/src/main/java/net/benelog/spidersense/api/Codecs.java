@@ -509,7 +509,7 @@ public final class Codecs {
         return each(traces, matched -> put(traceSummary(matched.trace()), "matchMs", matched.matchMs()));
     }
 
-    static JsonObject span(SpanRecord span, Tingles tingles) {
+    static JsonObject span(SpanRecord span, Queries.SpanGroups groups, Tingles tingles) {
         JsonArray events = Json.array();
         for (SpanRecord.SpanEvent event : span.events()) {
             events.add(Json.object()
@@ -536,12 +536,15 @@ public final class Codecs {
                 .put("category", span.category())
                 .put("summary", span.summary())
                 .put("slow", tingles.isSlow(span))
-                .put("error", span.isError());
+                .put("error", span.isError())
+                .put("endpointId", groups.endpointId())
+                .put("queryId", groups.queryId())
+                .put("errorId", groups.errorId());
     }
 
     static JsonObject trace(Queries.TraceDetail trace, Tingles tingles) {
         JsonArray spans = Json.array();
-        trace.spans().forEach(span -> spans.add(span(span, tingles)));
+        trace.spans().forEach(span -> spans.add(span(span, trace.groupsOf(span), tingles)));
         JsonObject object = Json.object()
                 .put("traceId", trace.traceId())
                 .put("start", trace.start())

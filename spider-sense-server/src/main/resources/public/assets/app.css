@@ -552,6 +552,7 @@ pre.stack {
 .drawer-titles { min-width: 0; }
 .drawer-title { font-size: 13px; font-weight: 600; word-break: break-word; }
 .drawer-sub { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+.drawer-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .drawer-head .icon-btn { margin-left: auto; }
 .drawer-body { overflow: auto; padding: 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; }
 .drawer-body > * { min-width: 0; }

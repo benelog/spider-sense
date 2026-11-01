@@ -63,6 +63,20 @@ test('a database span\'s summary is the operation and the table, as the server w
   for (const s of summaries) assert.match(s, /^[A-Z]+ \w+$/, s);
 });
 
+test('a span names the groups it belongs to, each answered by its own route', async () => {
+  const { body: list } = await get('/api/traces?limit=50');
+  const { body: trace } = await get('/api/traces/' + list.traces[0].traceId);
+  const root = trace.spans.find((s) => !s.parentSpanId);
+  assert.equal((await get('/api/endpoints/' + root.endpointId)).status, 200);
+  const statement = trace.spans.find((s) => s.category === 'db');
+  assert.equal((await get('/api/queries/' + statement.queryId)).status, 200);
+  assert.equal(statement.endpointId, null);
+  assert.equal(statement.errorId, null);
+  const { body: errors } = await get('/api/errors');
+  const { body: failing } = await get('/api/traces/' + errors.errors[0].sample.traceId);
+  assert.ok(failing.spans.some((s) => s.errorId === errors.errors[0].errorId));
+});
+
 // Last, since it clears what the tests above read.
 test('Clear data deletes the marks but each service\'s newest start mark, as DELETE /api/data does (api.adoc#data)', async () => {
   const post = (body) => fetch('/api/marks', { method: 'POST', body: JSON.stringify(body) });

@@ -339,8 +339,14 @@ xref:cli.adoc#trace-rendering[The text rendering] draws the same tree.
   "scope": "io.opentelemetry.spring-webmvc-6.0",
   "category": "http" | "db" | "messaging" | "rpc" | "internal",   // derived from attributes, for colouring
   "summary": "GET /orders/{id} → 200" | "SELECT orders" | "…",          // one line the waterfall shows
-  "slow": false, "error": false }
+  "slow": false, "error": false,
+  "endpointId": "…" | null, "queryId": "…" | null, "errorId": "…" | null }
 ----
+
+`endpointId`, `queryId` and `errorId` name the groups the span belongs to, the ids <<endpoints,`+GET /api/endpoints/{endpointId}+`>>, <<queries,`+GET /api/queries/{queryId}+`>> and <<errors,`+GET /api/errors/{errorId}+`>> answer.
+Each is `null` when the span has no such group.
+An entry span has an endpoint, a database span a query group, and a failed span an error group, so a failed statement has two of them.
+A failed span of an ignored endpoint's request has no `errorId`, since no error group counts it (xref:configuration.adoc#ignored-endpoints[Ignored endpoints]).
 
 [#map]
 == Service map

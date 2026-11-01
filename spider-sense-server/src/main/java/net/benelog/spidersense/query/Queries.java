@@ -146,9 +146,29 @@ public final class Queries {
         }
     }
 
-    /** One trace, as {@code GET /api/traces/{traceId}} answers it. */
+    /**
+     * One trace, as {@code GET /api/traces/{traceId}} answers it.
+     *
+     * @param groups the groups of the spans that belong to one, by span id
+     */
     public record TraceDetail(String traceId, long start, long end, double durationMs,
-            List<String> services, List<SpanRecord> spans, List<LogRecord> logs) {
+            List<String> services, List<SpanRecord> spans, List<LogRecord> logs,
+            Map<String, SpanGroups> groups) {
+
+        /** The groups of one span of the trace. */
+        public SpanGroups groupsOf(SpanRecord span) {
+            return groups.getOrDefault(span.spanId(), SpanGroups.NONE);
+        }
+    }
+
+    /**
+     * The groups a span belongs to, which have pages of their own: each is null when it has
+     * none (api.adoc#span).
+     */
+    public record SpanGroups(@Nullable String endpointId, @Nullable String queryId,
+            @Nullable String errorId) {
+
+        static final SpanGroups NONE = new SpanGroups(null, null, null);
     }
 
     // --- totals and series ---------------------------------------------------
@@ -1062,9 +1082,16 @@ public final class Queries {
     }
 
     public @Nullable TraceDetail trace(String traceId) {
-        List<SpanRecord> spans = sql.query(
-                "SELECT " + Rows.SPAN_COLUMNS + " FROM span WHERE trace_id = ? ORDER BY start_ns, span_id",
-                List.of(traceId), Rows::span);
+        Map<String, SpanGroups> groups = new HashMap<>();
+        // A failed span of an ignored endpoint's request keeps its id in the row, and is in no group.
+        List<SpanRecord> spans = sql.query("SELECT " + Rows.SPAN_COLUMNS + ", endpoint_id, query_id,"
+                + " CASE WHEN error_id IS NOT NULL AND " + SpanSql.NOT_IGNORED + " THEN error_id END AS error_group"
+                + " FROM span WHERE trace_id = ? ORDER BY start_ns, span_id", List.of(traceId), rs -> {
+                    SpanRecord span = Rows.span(rs);
+                    groups.put(span.spanId(), new SpanGroups(rs.getString("endpoint_id"),
+                            rs.getString("query_id"), rs.getString("error_group")));
+                    return span;
+                });
         if (spans.isEmpty()) {
             return null;
         }
@@ -1079,7 +1106,7 @@ public final class Queries {
         List<LogRecord> logs = sql.query("SELECT * FROM log WHERE trace_id = ? ORDER BY at_ms",
                 List.of(traceId), Rows::log);
         return new TraceDetail(traceId, start / 1_000_000L, end / 1_000_000L,
-                Rows.ms(Math.max(0, end - start)), List.copyOf(serviceNames), sorted(spans), logs);
+                Rows.ms(Math.max(0, end - start)), List.copyOf(serviceNames), sorted(spans), logs, groups);
     }
 
     /**
