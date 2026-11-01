@@ -910,6 +910,7 @@ The spans of H2's own bookkeeping are dropped at ingest as well, and they are no
 An application that opens H2 with `AUTO_SERVER=TRUE` starts a TCP server, and H2 runs that server's statements on an internal database named `management_db_` and the port, which nobody opened and which is renamed at every start.
 A span whose `db.namespace`, or older `db.name`, is exactly that, `management_db_` and digits, is dropped before the ingest cap counts it, whatever sent it, so it raises no tingle and reaches no map, dependency, query or count.
 A database merely named alike, `my_management_db_7` or `management_db`, is kept, and so is a span whose `db.system.name` or `db.system` names a system other than H2.
+A catalog record carries no database name for the ingest to read, so the extension never makes one for that database, and its `SESSIONS` table does not reach `db_table` (xref:design.adoc#index-catalog[The index catalog]).
 A span stored before this rule stays as it is, and leaves with the retention.
 A request body that is neither `application/x-protobuf` (also accepted as `application/protobuf`) nor `application/json` is `415`.
 An undecodable body of an accepted type is `400`.

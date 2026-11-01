@@ -28,6 +28,7 @@ import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -111,6 +112,14 @@ public final class IndexCatalog {
 
     /** Null means the agent's own, resolved at emit time; a test puts its own provider here. */
     private static volatile @Nullable LoggerProvider provider;
+
+    /**
+     * The name H2 gives the internal database of a TCP server: this prefix and the server's port.
+     * H2 reports a database's name in upper case, where a span carries the URL's lower case, so the
+     * case is no part of the test.
+     */
+    private static final Pattern H2_MANAGEMENT_DB =
+            Pattern.compile("management_db_\\d+", Pattern.CASE_INSENSITIVE);
 
     private IndexCatalog() {
     }
@@ -215,6 +224,9 @@ public final class IndexCatalog {
         DatabaseMetaData meta = connection.getMetaData();
         String url = meta.getURL();
         String catalog = catalogOf(connection);
+        if (isH2Bookkeeping(catalog, meta.getDatabaseProductName())) {
+            return;
+        }
         String current = schemaOf(connection);
         for (TableRef table : tables) {
             if (attemptedTables.size() >= MAX_TABLES) {
@@ -225,6 +237,20 @@ public final class IndexCatalog {
             }
             lookUp(meta, catalog, current, table);
         }
+    }
+
+    /**
+     * Whether a connection is on the database H2's TCP server keeps its sessions in, which nobody
+     * opened: its {@code SESSIONS} table is no application's. The ingest drops that database's spans
+     * by its name, and a catalog record carries none, so the record is never made
+     * (api.adoc#status-and-ingest).
+     *
+     * <p>The name has to match whole, and the database has to be H2's, for the reasons the ingest's
+     * test gives: {@code my_management_db_7} is somebody's database, and so is a PostgreSQL one of any
+     * name.
+     */
+    static boolean isH2Bookkeeping(@Nullable String catalog, @Nullable String product) {
+        return catalog != null && "H2".equals(product) && H2_MANAGEMENT_DB.matcher(catalog).matches();
     }
 
     /**

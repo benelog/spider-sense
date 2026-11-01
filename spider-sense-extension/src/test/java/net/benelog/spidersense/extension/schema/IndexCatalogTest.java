@@ -27,6 +27,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import org.h2.tools.Server;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -276,6 +277,42 @@ class IndexCatalogTest {
                 .containsExactly("AUDIT.ENTRIES");
     }
 
+    /**
+     * A TCP server, which {@code AUTO_SERVER=TRUE} starts, keeps its sessions in a table of a database
+     * of its own, and this is that database and that table. The statement is the one the server runs
+     * when a client connects (api.adoc#status-and-ingest).
+     */
+    @Test
+    void theManagementDatabaseOfH2sTcpServerIsNotRead() throws SQLException {
+        Server server = Server.createTcpServer("-tcpPort", "0", "-tcpPassword", "test").start();
+        try (Connection management = DriverManager.getConnection(
+                        "jdbc:h2:mem:management_db_" + server.getPort(), "", "test");
+                Statement statement = management.createStatement()) {
+            assertThat(management.getCatalog()).as("how H2 spells it").isEqualTo("MANAGEMENT_DB_" + server.getPort());
+
+            slowOn(statement, "INSERT INTO SESSIONS VALUES(?, ?, ?, NOW())");
+        } finally {
+            server.stop();
+        }
+
+        assertThat(exporter.getFinishedLogRecordItems()).as("a table nobody made").isEmpty();
+    }
+
+    /** The name matches whole and the database has to be H2's, as for the spans the ingest drops. */
+    @Test
+    void onlyH2sOwnManagementDatabaseIsLeftOut() {
+        assertThat(IndexCatalog.isH2Bookkeeping("MANAGEMENT_DB_34623", "H2")).as("as H2 reports it").isTrue();
+        assertThat(IndexCatalog.isH2Bookkeeping("management_db_7", "H2")).as("as the URL spells it").isTrue();
+
+        for (String name : new String[] {"my_management_db_7", "MANAGEMENT_DB", "MANAGEMENT_DB_",
+                "MANAGEMENT_DB_7X", "MANAGEMENT_DB_7_COPY", "ORDERS"}) {
+            assertThat(IndexCatalog.isH2Bookkeeping(name, "H2")).as(name).isFalse();
+        }
+        assertThat(IndexCatalog.isH2Bookkeeping("management_db_7", "PostgreSQL"))
+                .as("another system's database").isFalse();
+        assertThat(IndexCatalog.isH2Bookkeeping(null, "H2")).as("a driver that names no catalog").isFalse();
+    }
+
     @Test
     void aQuotedNameIsNotFoldedAndSoDoesNotMatchAnUpperCaseTable() throws SQLException {
         slowOnAnyStatement("select * from \"items\" where name = ?");
@@ -336,8 +373,12 @@ class IndexCatalogTest {
     /** For a statement the database would refuse to prepare: only the connection is needed. */
     private void slowOnAnyStatement(String sql) throws SQLException {
         try (Statement statement = connection.createStatement()) {
-            IndexCatalog.afterExecute(statement, sql, THRESHOLD_NANOS, THRESHOLD_NANOS);
+            slowOn(statement, sql);
         }
+    }
+
+    private static void slowOn(Statement statement, String sql) {
+        IndexCatalog.afterExecute(statement, sql, THRESHOLD_NANOS, THRESHOLD_NANOS);
     }
 
     /** One row of {@code getIndexInfo}, as a driver answers it for a non-unique index's key part. */
