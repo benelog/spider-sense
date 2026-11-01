@@ -76,6 +76,37 @@ test('a trace under a millisecond is drawn and measured against its own duration
   instance.destroy();
 });
 
+test('a sort of the profile keeps the table, the focus on its header and the sideways scroll (ui.adoc#accessibility)', async () => {
+  const { root, instance } = await open('sorted', 100, [
+    span('root', null, 0, 100), span('slow', 'root', 10, 60), span('quick', 'root', 75, 5),
+  ], { view: 'profile' });
+  const button = root.querySelectorAll('th button').find((b) => b.textContent.startsWith('Elapsed'));
+  const scroller = root.querySelector('.table-scroll');
+  const names = () => root.querySelectorAll('tr.profile-row').map((tr) => tr.dataset.key);
+  const gaps = () => root.querySelectorAll('tr.profile-row').map((tr) => tr.children[2].textContent);
+  assert.deepEqual(names(), ['root', 'slow', 'quick']);
+  assert.deepEqual(gaps(), ['-', '10.0 ms', '65.0 ms']);
+  button.focus();
+  scroller.scrollLeft = 90;
+  button.click();
+  assert.ok(root.contains(button), 'the button that was pressed is still on the page');
+  assert.equal(document.activeElement, button);
+  assert.equal(scroller.scrollLeft, 90);
+  assert.equal(root.querySelector('.table-scroll'), scroller);
+  assert.equal(button.parentNode.getAttribute('aria-sort'), 'descending');
+  assert.equal(root.querySelectorAll('th button').find((b) => b.textContent.startsWith('Start')).parentNode.getAttribute('aria-sort'), 'none');
+  assert.deepEqual(names(), ['root', 'slow', 'quick'], 'the longest first');
+  assert.deepEqual(gaps(), ['-', '-', '-'], 'the gap means nothing out of start order');
+  root.querySelectorAll('th button').find((b) => b.textContent.startsWith('Self')).click();
+  assert.deepEqual(names(), ['slow', 'root', 'quick'], 'the same table takes the next sort');
+  assert.equal(router.currentRoute().query.sort, 'self');
+  root.querySelectorAll('button').find((b) => b.textContent === 'Waterfall').click();
+  root.querySelectorAll('button').find((b) => b.textContent === 'Profile').click();
+  assert.deepEqual(names(), ['slow', 'root', 'quick'], 'a table built anew after the waterfall reads the same');
+  assert.equal(root.querySelector('th[aria-sort="descending"]').textContent, 'Self▼');
+  instance.destroy();
+});
+
 test('the header counts one span, one error and one log in the singular', async () => {
   const log = { id: 'l1', at: T0 + 1, severity: 'ERROR', logger: 'web.Items', body: 'boom', attributes: {} };
   const { root, instance } = await open('single', 4, [span('root', null, 0, 4, { error: true, status: 'ERROR' })], {}, [log]);

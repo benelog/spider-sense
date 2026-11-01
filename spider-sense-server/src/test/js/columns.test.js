@@ -199,6 +199,39 @@ test('the copy is hidden from a screen reader and the tab order, and its buttons
   }, { sort: { key: 'avgMs', dir: 'desc' }, onSort: (key) => sorted.push(key) });
 });
 
+test('a sort in place changes what the head and its copy say, and a press on the copy leaves the focus on the head (ui.adoc#accessibility)', () => {
+  let node = null;
+  const opts = {
+    sort: { key: 'avgMs', dir: 'desc' },
+    onSort: (key) => node.setRows([], { key, dir: 'desc' }),
+  };
+  observedTable(({ wrap, resizeTo, copy, scroller }) => {
+    node = wrap;
+    resizeTo(323);
+    const head = wrap.querySelector('thead');
+    const copyHead = copy().querySelector('thead');
+    const copied = copyHead.querySelectorAll('button');
+    const says = (row) => row.querySelectorAll('th').map((th) => [th.textContent, th.getAttribute('aria-sort')]);
+    copied[0].focus();
+    scroller.scrollLeft = 90;
+    copied[2].click();
+    const after = [['Statement', 'none'], ['avg', 'none'], ['Calls▼', 'descending']];
+    assert.deepEqual(says(head), after);
+    assert.deepEqual(says(copyHead), after, 'the copy is not left behind');
+    assert.equal(document.activeElement, head.querySelectorAll('button')[2], 'the keyboard never meets the copy, and goes on from the header');
+    assert.equal(scroller.scrollLeft, 90);
+    assert.ok(wrap.contains(copied[2]), 'the copy stays too');
+  }, opts);
+});
+
+test('rows without a sort leave the header as it is, as a Live refresh does', () => {
+  const columns = [statementColumn(), durationColumn('avgMs', 'avg', '70px')];
+  const node = table(columns, { rows: [], sort: { key: 'avgMs', dir: 'asc' }, onSort: () => {} });
+  node.setRows([{ statement: 'select 1', avgMs: 1 }]);
+  assert.equal(node.querySelectorAll('th')[1].getAttribute('aria-sort'), 'ascending');
+  assert.equal(node.querySelectorAll('th')[1].textContent, 'avg▲');
+});
+
 test('the copy follows the table\'s sideways scroll, and a sideways wheel over it reaches the table (ui.adoc#narrow-screens)', () => {
   observedTable(({ resizeTo, copy, scroller }) => {
     scroller.scrollLeft = 0;

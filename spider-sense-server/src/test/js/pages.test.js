@@ -913,6 +913,96 @@ test('the Services page keeps its columns and sorts a quiet service last, whatev
   });
 });
 
+for (const [page, label, params] of [['services', 'p95', () => ({})], ['service', 'Calls', () => ({ name: ids.service })]]) {
+  test('a sort on the ' + page + ' page keeps the table, the focus on its header and the sideways scroll (ui.adoc#accessibility)', async () => {
+    const { root, instance } = await visit(page, params());
+    const button = root.querySelectorAll('th button').find((b) => b.textContent.startsWith(label));
+    const scroller = button.closest('.table-scroll');
+    const firstRow = () => scroller.querySelector('tbody tr').dataset.key;
+    let routed = 0;
+    router.start(() => { routed++; });
+    routed = 0;
+    try {
+      button.focus();
+      scroller.scrollLeft = 90;
+      button.click();
+      assert.ok(root.contains(scroller), 'the table is still the one on the page');
+      assert.ok(root.contains(button), 'and so is the button that was pressed');
+      assert.equal(document.activeElement, button);
+      assert.equal(scroller.scrollLeft, 90);
+      assert.equal(button.parentNode.getAttribute('aria-sort'), 'descending');
+      assert.match(button.textContent, /▼$/);
+      assert.equal(root.querySelectorAll('th[aria-sort="descending"]').length, 1, 'and the old header no longer says so');
+      assert.match(location.hash, /dir=desc/);
+      const descending = firstRow();
+      button.click();
+      assert.equal(button.parentNode.getAttribute('aria-sort'), 'ascending');
+      assert.match(location.hash, /dir=asc/);
+      assert.notEqual(firstRow(), descending, 'the rows did turn');
+      assert.equal(routed, 0, 'the rows are here: nothing is asked, so no failed answer takes the table away');
+    } finally {
+      router.start(null);
+      instance.destroy();
+    }
+  });
+}
+
+test('a sort the hash names on a page load shows and takes no focus (ui.adoc#accessibility)', async () => {
+  document.activeElement = document.body;
+  router.replace('/', { sort: 'rps', dir: 'asc' });
+  const { root, instance } = await visit('services');
+  assert.equal(root.querySelector('th[aria-sort="ascending"]').textContent, 'rps▲');
+  assert.equal(document.activeElement, document.body);
+  instance.destroy();
+  router.replace('/', {});
+});
+
+test('the Queries sort, which asks the server, keeps the table and the focus until the answer, and works again after one that failed (ui.adoc#accessibility)', async () => {
+  const { root, instance } = await visit('queries');
+  const select = root.querySelector('select');
+  const scroller = root.querySelector('.table-scroll');
+  const choose = (sort) => { select.value = sort; select.dispatch('change'); };
+  const real = globalThis.fetch;
+  let release, failing = false;
+  const asked = [];
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).startsWith('/api/queries?')) return real(url, init);
+    asked.push(new URLSearchParams(String(url).split('?')[1]).get('sort'));
+    await new Promise((resolve) => { release = resolve; });
+    return failing ? new Response('{"error":"no"}', { status: 500 }) : real(url, init);
+  };
+  try {
+    select.focus();
+    scroller.scrollLeft = 90;
+    choose('calls');
+    await settle();
+    assert.ok(root.contains(scroller), 'the table stays while the answer is out');
+    assert.equal(document.activeElement, select);
+    release();
+    await settle(40);
+    assert.equal(asked.at(-1), 'calls');
+    assert.ok(root.contains(scroller), 'the answer goes into the same table');
+    assert.equal(scroller.scrollLeft, 90);
+    assert.equal(document.activeElement, select);
+    failing = true;
+    choose('max');
+    await settle();
+    release();
+    await until(() => root.querySelector('.error-box'), 'the error box');
+    assert.equal(document.activeElement, select, 'a failed answer leaves the focus on what asked');
+    failing = false;
+    choose('p95');
+    await settle();
+    release();
+    await until(() => !root.querySelector('.error-box') && root.querySelector('tbody tr'), 'the rows again');
+    assert.equal(asked.at(-1), 'p95', 'the sort still works');
+    assert.equal(document.activeElement, select);
+  } finally {
+    globalThis.fetch = real;
+    instance.destroy();
+  }
+});
+
 test('the Overview shows the empty state only before anything has arrived', async () => {
   await withAnswer('/api/findings', () => ({ findings: [] }), () => withAnswer('/api/overview', (body) => ({
     ...body, totals: { requests: 0, histogram: [0, 0, 0, 0, 0] }, services: [], tingles: [],

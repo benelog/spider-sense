@@ -422,10 +422,11 @@ let detailSerial = 0;
  * opts: { rows, sort: {key, dir}, onSort(key), onRowClick(row), rowKey(row), rowClass(row), empty,
  *         detail(row), expanded, detailKey(row), detailClass, detailLabel(row), roles }
  *
- * The node it returns keeps the options: `node.setRows(rows)` renders new rows into the same
+ * The node it returns keeps the options: `node.setRows(rows, sort)` renders new rows into the same
  * table, reusing each row by its key and each cell that did not change, so a Live refresh keeps
- * the scroll position, the focus and a text selection (ui.adoc#live-refresh). `empty` is the
- * sentence of an empty table, or a function returning it.
+ * the scroll position, the focus and a text selection (ui.adoc#live-refresh), and a sort does the
+ * same when `onSort` hands it the new `{key, dir}`. `empty` is the sentence of an empty table, or
+ * a function returning it.
  *
  * With `detail`, a row opens and closes a detail row under it on a click, Enter or Space. A
  * disclosure button at the start of its first cell does the same and carries the state, since
@@ -445,8 +446,14 @@ export function table(columns, opts = {}) {
   const scroller = h('div.table-scroll');
   const t = h('table.table', { role: role('table') });
   const thead = h('thead', { role: role('rowgroup') });
+  let sort = opts.sort;
+  const sortPainters = [];
+  const headButtons = new Map();
 
-  /** The header row; a `copy` of it (wrap.headTable) keeps its buttons out of the tab order. */
+  /**
+   * The header row; a `copy` of it (wrap.headTable) keeps its buttons out of the tab order, and a
+   * press on one leaves the focus on the header itself, since the keyboard never meets the copy.
+   */
   function headRow(copy) {
     const tr = h('tr', { role: role('row') });
     for (const col of columns) {
@@ -460,11 +467,24 @@ export function table(columns, opts = {}) {
       const sortable = col.sortable !== false && opts.onSort;
       const sortKey = col.sortKey || col.key;
       if (sortable) {
-        const active = opts.sort && opts.sort.key === sortKey;
-        const dir = active ? opts.sort.dir : null;
-        th.setAttribute('aria-sort', active ? (dir === 'asc' ? 'ascending' : 'descending') : 'none');
-        const btn = h('button.th-btn', { type: 'button', tabindex: copy ? -1 : null, onclick: () => opts.onSort(sortKey) },
-          col.label, h('span.sort-mark', active ? (dir === 'asc' ? '▲' : '▼') : ''));
+        const mark = h('span.sort-mark');
+        const paintSort = () => {
+          const active = sort && sort.key === sortKey;
+          const dir = active ? sort.dir : null;
+          th.setAttribute('aria-sort', active ? (dir === 'asc' ? 'ascending' : 'descending') : 'none');
+          mark.textContent = active ? (dir === 'asc' ? '▲' : '▼') : '';
+        };
+        paintSort();
+        sortPainters.push(paintSort);
+        const btn = h('button.th-btn', {
+          type: 'button',
+          tabindex: copy ? -1 : null,
+          onclick: () => {
+            opts.onSort(sortKey);
+            if (copy) headButtons.get(sortKey).focus({ preventScroll: true });
+          },
+        }, col.label, mark);
+        if (!copy) headButtons.set(sortKey, btn);
         th.appendChild(btn);
       } else {
         th.textContent = col.label;
@@ -585,9 +605,17 @@ export function table(columns, opts = {}) {
     });
   }
 
-  /** Replace the rows in place: scroll position, focus and the sort header survive. */
-  wrap.setRows = (next) => {
+  /**
+   * Replace the rows in place: scroll position, focus and the sort header survive. A `nextSort` is
+   * the sort they come in, which the header then shows, so a sort keeps its table too
+   * (ui.adoc#accessibility).
+   */
+  wrap.setRows = (next, nextSort) => {
     rows = next || [];
+    if (nextSort) {
+      sort = nextSort;
+      for (const paintSort of sortPainters) paintSort();
+    }
     paint();
     return wrap;
   };

@@ -51,10 +51,10 @@ export function render(root, ctx) {
     return [...ordered.filter((s) => !isQuiet(s, from)), ...ordered.filter((s) => isQuiet(s, from))];
   }
 
+  /** The rows are here, so the hash only records the sort, and the table stays (ui.adoc#accessibility). */
   function onSort(key) {
     sort = nextSort(sort, key);
-    router.setQuery({ sort: key, dir: sort.dir });
-    node = null;
+    router.setQuery({ sort: key, dir: sort.dir }, { quiet: true });
     paint();
   }
 
@@ -63,7 +63,7 @@ export function render(root, ctx) {
       node = fitTable(table(columns, { ...opts, rows: sorted(), sort, onSort }), columns);
       fill(body, node);
     } else {
-      node.setRows(sorted());
+      node.setRows(sorted(), sort);
     }
   }
 

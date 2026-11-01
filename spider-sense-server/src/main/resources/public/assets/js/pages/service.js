@@ -87,10 +87,10 @@ export function render(root, ctx) {
     return endpoints.slice().sort(comparator(sort, { route: (e) => e.route || e.name }));
   }
 
+  /** The rows are here, so the hash only records the sort, and the table stays (ui.adoc#accessibility). */
   function onSort(key) {
     sort = nextSort(sort, key);
-    router.setQuery({ sort: key, dir: sort.dir });
-    endpointNode = null;
+    router.setQuery({ sort: key, dir: sort.dir }, { quiet: true });
     paintEndpoints();
   }
 
@@ -99,7 +99,7 @@ export function render(root, ctx) {
       endpointNode = endpointTable(sortedEndpoints(), sort, onSort);
       fill(endpointBody, endpointNode);
     } else {
-      endpointNode.setRows(sortedEndpoints());
+      endpointNode.setRows(sortedEndpoints(), sort);
     }
   }
 

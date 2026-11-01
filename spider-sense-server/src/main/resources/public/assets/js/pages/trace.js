@@ -141,6 +141,7 @@ export function render(root, ctx) {
     for (const { span, depth, hasChildren, run } of rows) {
       box.appendChild(run ? runRow(run, depth, t0, total) : waterfallRow(span, depth, hasChildren, t0, total));
     }
+    profileNode = null;
     fill(bodyBox, box);
   }
 
@@ -228,16 +229,24 @@ export function render(root, ctx) {
 
   // --- profile ----------------------------------------------------------
 
+  /** The table stays while the view does, so a sort keeps the focus and the sideways scroll (ui.adoc#accessibility). */
+  let profileNode = null;
+  /** What this paint's rows are read against. */
+  let profile = null;
+
   function paintProfile() {
     const total = scaleOf(data);
     const rows = profileRows(data, profileSort, expandedRuns);
     // The three steps that actually spent the time, and only when they spent enough of it to be worth reading.
-    const hot = hotSpanIds(rows, total);
-    const chronological = profileSort === 'start';
-    const sortState = { key: profileSort, dir: chronological ? 'asc' : 'desc' };
+    profile = { total, hot: hotSpanIds(rows, total), chronological: profileSort === 'start' };
+    const sortState = { key: profileSort, dir: profile.chronological ? 'asc' : 'desc' };
+    if (profileNode) {
+      profileNode.setRows(rows, sortState);
+      return;
+    }
     const onSort = (key) => {
       profileSort = key;
-      router.setQuery({ sort: key }, { defaults: { sort: 'start' } });
+      router.setQuery({ sort: key }, { defaults: { sort: 'start' }, quiet: true });
       paintProfile();
     };
     const members = (r) => (r.run ? r.run.spans : [r.span]);
@@ -247,10 +256,10 @@ export function render(root, ctx) {
     const columns = [
       { key: 'index', label: '#', align: 'right', sortable: false, width: '58px', render: (r) => h('span.muted.mono', r.run ? r.index + '–' + r.lastIndex : String(r.index)) },
       { key: 'start', label: 'Start', align: 'right', width: '84px', render: (r) => h('span.mono', offset(r.startOffset)) },
-      { key: 'gap', label: 'Gap', align: 'right', sortable: false, width: '76px', render: (r) => (chronological && r.gap > 0.5 ? h('span.mono.muted', dur(r.gap)) : h('span.muted', '-')) },
+      { key: 'gap', label: 'Gap', align: 'right', sortable: false, width: '76px', render: (r) => (profile.chronological && r.gap > 0.5 ? h('span.mono.muted', dur(r.gap)) : h('span.muted', '-')) },
       { key: 'elapsed', label: 'Elapsed', align: 'right', width: '84px', render: (r) => h('span.mono', dur(r.elapsed)) },
       { key: 'self', label: 'Self', align: 'right', width: '84px', render: (r) => h('span.mono.self-value', dur(r.self)) },
-      { key: 'pct', label: '%', align: 'right', sortable: false, width: '58px', render: (r) => h('span.mono.muted', ((r.self / total) * 100).toFixed(1)) },
+      { key: 'pct', label: '%', align: 'right', sortable: false, width: '58px', render: (r) => h('span.mono.muted', ((r.self / profile.total) * 100).toFixed(1)) },
       {
         key: 'step', label: 'Step', sortable: false, cls: 'wide',
         render: (r) => h('span.cell-ellipsis', { style: { paddingLeft: r.depth * 14 + 'px' }, title: r.run ? runTitle(r.run) : summaryOf(r.span) },
@@ -271,16 +280,17 @@ export function render(root, ctx) {
       },
       { key: 'service', label: 'Service', sortable: false, width: '150px', render: (r) => serviceChip(r.span.service) },
     ];
-    fill(bodyBox, fitTable(table(columns, {
+    profileNode = fitTable(table(columns, {
       rows,
       sort: sortState,
       onSort,
       rowKey: (r) => r.key,
-      rowClass: (r) => 'profile-row' + (failed(r) ? ' err' : slow(r) ? ' warn' : '') + (hot.has(r.key) ? ' hot' : ''),
+      rowClass: (r) => 'profile-row' + (failed(r) ? ' err' : slow(r) ? ' warn' : '') + (profile.hot.has(r.key) ? ' hot' : ''),
       // A run's row opens and folds it in place; a span's opens the span.
       onRowClick: (r) => (r.run ? flip(expandedRuns, r.run.key) : openSpan(r.span)),
       empty: 'This trace has no span.',
-    }), columns));
+    }), columns);
+    fill(bodyBox, profileNode);
   }
 
   function paintBody() {

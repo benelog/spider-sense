@@ -446,6 +446,10 @@ The button states `aria-expanded`, and `aria-controls` while the detail row exis
 The button is that row's stop in the tab order, so the keyboard meets one stop per row, the one that says whether it is open.
 The row itself takes the focus only from a click.
 Enter on a link or a button inside the row belongs to that control: the link opens, and the row does not act.
+A sort keeps its table: the focus stays on the header that was pressed, the table stays where it was scrolled sideways, and only the header's marks and the order of the rows change.
+A press on the stuck copy of a header (<<narrow-screens,Narrow screens>>) leaves the focus on the header itself, so the next Tab goes on from there.
+The Queries page sorts through a select and asks the server: the select keeps the focus and the table stays until the answer, and after a failed answer the select still sorts.
+A sort the hash names when a page opens takes no focus, since nobody pressed a header.
 Below 720 px the Findings table is no longer displayed as a table, so its header is hidden from sight only, and every element states its role (`table`, `rowgroup`, `row`, `columnheader`, `cell`), so a screen reader still names the column of a cell such as `ongoing`.
 A drawer takes the focus when it opens, and closing it gives the focus back to the row that opened it, unless the person has moved the focus elsewhere in the meantime.
 A toast is a polite live region that is in the page from the start, so a screen reader reads the first toast as it reads the later ones.
