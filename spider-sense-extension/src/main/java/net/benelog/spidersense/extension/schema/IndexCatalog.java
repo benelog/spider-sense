@@ -17,6 +17,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -25,6 +26,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -54,8 +56,9 @@ import org.jspecify.annotations.Nullable;
  * index that made it fast: the developer adds the index the block asked for, restarts, and the
  * statement never becomes slow enough to correct the row (findings.adoc#schema).
  *
- * <p>What that costs is bounded on every side: a statement already handled since the last DDL
- * costs one map lookup by its text, each table is looked up once per process and DDL, at most
+ * <p>What that costs is bounded on every side: a statement already handled on its database since
+ * the last DDL costs two map lookups and the accessors for its connection, which ask the database
+ * nothing, each table is looked up once per process and DDL, at most
  * {@value #MAX_TABLES} tables are looked up at all, past {@value #MAX_STATEMENTS} distinct
  * statements a new one is read only when it was slow or is DDL, a thread already inside a lookup does
  * nothing (a driver's own catalog queries come back through the same advice), and every exception
@@ -82,7 +85,10 @@ public final class IndexCatalog {
     /** How many tables one process ever looks up; past it the catalog stops growing. */
     static final int MAX_TABLES = 200;
 
-    /** How many statement texts are remembered as handled; past it only a slow one is read. */
+    /**
+     * How many statements are remembered as handled, a text on each database counting once; past
+     * it only a slow one is read.
+     */
     static final int MAX_STATEMENTS = 2000;
 
     /**
@@ -99,10 +105,19 @@ public final class IndexCatalog {
     private static final Set<String> attemptedTables = ConcurrentHashMap.newKeySet();
 
     /**
-     * The statements already read, by their text, each with the {@link #ddl} count it was read
-     * under: a statement read since the last DDL names no table that has not been attempted.
+     * The statements already read, each with the {@link #ddl} count it was read under: a statement
+     * read on its database since the last DDL names no table of that database that has not been
+     * attempted.
      */
-    private static final Map<String, Integer> handled = new ConcurrentHashMap<>();
+    private static final Map<Handled, Integer> handled = new ConcurrentHashMap<>();
+
+    /**
+     * The JDBC URL of each connection seen, by the driver's connection rather than the pool's wrapper
+     * ({@link #databaseOf}). The path of every statement reads this, and asking the driver there
+     * would be a cost per statement. Synchronized because even a read of a {@link WeakHashMap}
+     * clears its stale entries.
+     */
+    private static final Map<Connection, String> databases = Collections.synchronizedMap(new WeakHashMap<>());
 
     /** How many DDL statements have made a table's catalog worth reading again. */
     private static final AtomicInteger ddl = new AtomicInteger();
@@ -154,7 +169,8 @@ public final class IndexCatalog {
                 return;
             }
             int generation = ddl.get();
-            Integer seen = handled.get(text);
+            Handled key = new Handled(databaseOf(statement), text);
+            Integer seen = handled.get(key);
             if (seen != null && seen == generation) {
                 return;
             }
@@ -176,7 +192,7 @@ public final class IndexCatalog {
             }
             List<TableRef> tables = tableRefsOf(text);
             if (remembered) {
-                handled.put(text, generation);
+                handled.put(key, generation);
             }
             if (tables.isEmpty()) {
                 return;
@@ -198,6 +214,63 @@ public final class IndexCatalog {
             }
         } catch (Throwable swallowed) {
             // Documented: nothing here may reach the application.
+        }
+    }
+
+    /**
+     * What a statement is remembered under: one text may run on two databases, a replica or one
+     * database per tenant, and each has tables of its own to read.
+     *
+     * @param database the connection's JDBC URL, which is what a table's attempt is keyed by too
+     * @param text the SQL
+     */
+    private record Handled(String database, String text) {
+    }
+
+    /**
+     * The JDBC URL of the connection a statement ran on, or {@link #NO_DATABASE} when it cannot be
+     * had, which is no reason to pass over a DDL: only a lookup needs the connection.
+     *
+     * <p>The accessors here are the ones the agent's JDBC instrumentation calls for every statement
+     * as well, and none reaches the database. The URL is asked for once per connection. It is kept
+     * by the connection the wrapper unwraps to, because a pool makes a new wrapper at every borrow,
+     * which would make the URL a question to the driver for each of them.
+     */
+    private static String databaseOf(Statement statement) {
+        try {
+            Connection connection = statement.getConnection();
+            if (connection == null) {
+                return NO_DATABASE;
+            }
+            Connection driver = driverConnection(connection);
+            String database = databases.get(driver);
+            if (database == null) {
+                insideLookup.set(Boolean.TRUE);
+                try {
+                    database = String.valueOf(connection.getMetaData().getURL());
+                } finally {
+                    insideLookup.remove();
+                }
+                databases.put(driver, database);
+            }
+            return database;
+        } catch (Throwable swallowed) {
+            return NO_DATABASE;
+        }
+    }
+
+    /** What {@link #databaseOf} answers for a statement whose connection cannot be had. */
+    private static final String NO_DATABASE = "";
+
+    /**
+     * The driver's connection behind a pool's wrapper, or {@code connection} itself when it wraps
+     * nothing or cannot say, as a driver older than JDBC 4 cannot.
+     */
+    private static Connection driverConnection(Connection connection) {
+        try {
+            return connection.isWrapperFor(Connection.class) ? connection.unwrap(Connection.class) : connection;
+        } catch (SQLException | RuntimeException | LinkageError cannotSay) {
+            return connection;
         }
     }
 
@@ -563,6 +636,7 @@ public final class IndexCatalog {
     static void forget() {
         attemptedTables.clear();
         handled.clear();
+        databases.clear();
     }
 
     // ---------------------------------------------------------------- the scanner

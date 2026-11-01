@@ -187,6 +187,91 @@ class IndexCatalogTest {
         assertThat(IndexCatalog.ddlTargets("select * from orders where note = 'create index'")).isNull();
     }
 
+    /** A replica, or a database per tenant: one text, and the tables of each database to read. */
+    @Test
+    void oneStatementTextOnTwoDatabasesReadsTheCatalogOfEach() throws SQLException {
+        String sql = "select * from items where name = ?";
+        slow(sql);
+
+        try (Connection second = DriverManager.getConnection("jdbc:h2:mem:index-catalog-second");
+                Statement statement = second.createStatement()) {
+            statement.execute("create table items (id bigint primary key, name varchar)");
+            statement.execute("create index idx_second_name on items (name)");
+            slowOn(statement, sql);
+        }
+
+        assertThat(exporter.getFinishedLogRecordItems())
+                .as("one record per database")
+                .hasSize(2)
+                .satisfies(records -> assertThat(records.get(1).getAttributes().get(INDEXES))
+                        .contains("IDX_SECOND_NAME"));
+    }
+
+    /** The DDL of one database makes every remembered statement of the other worth asking about again. */
+    @Test
+    void aDdlOnOneDatabaseDoesNotLeaveTheStatementsOfTheOtherHandled() throws SQLException {
+        String sql = "select * from items where name = ?";
+        fast(sql);
+
+        try (Connection second = DriverManager.getConnection("jdbc:h2:mem:index-catalog-ddl");
+                Statement statement = second.createStatement()) {
+            statement.execute("create table items (id bigint primary key, name varchar)");
+            fast(statement, sql);
+            exporter.reset();
+
+            statement.execute("create index idx_ddl_name on items (name)");
+            fast(statement, "create index idx_ddl_name on items (name)");
+            fast(statement, sql);
+            fast(sql);
+        }
+
+        assertThat(exporter.getFinishedLogRecordItems())
+                .as("the name is forgotten for both, as a table's attempt always was")
+                .hasSize(2);
+    }
+
+    /** Knowing a statement's database must not stand between a DDL and the table it changed. */
+    @Test
+    void aDdlWhoseConnectionCannotBeHadStillForgetsItsTable() throws SQLException {
+        String sql = "select id from items where name = ?";
+        String create = "create index idx_items_name on items (name)";
+        fast(sql);
+        try (Statement statement = connection.createStatement()) {
+            statement.execute(create);
+        }
+        exporter.reset();
+        Statement noConnection = (Statement) Proxy.newProxyInstance(IndexCatalogTest.class.getClassLoader(),
+                new Class<?>[] {Statement.class}, (proxy, method, args) -> {
+                    throw new SQLException("closed");
+                });
+
+        fast(noConnection, create);
+        fast(sql);
+
+        assertThat(onlyRecord().getAttributes().get(INDEXES)).contains("IDX_ITEMS_NAME");
+    }
+
+    /**
+     * A pool hands out a new wrapper of one connection at every borrow, so the first statement of
+     * a borrow is still a handled statement: the path of every statement the application runs
+     * asks the driver for nothing, here for the metadata that names the database.
+     */
+    @Test
+    void aHandledStatementOnANewBorrowAsksTheDriverForNoMetadata() throws SQLException {
+        int[] metadataCalls = {0};
+        String sql = "select * from items where name = ?";
+        IndexCatalog.afterExecute(borrowed(connection, metadataCalls), sql, 0, THRESHOLD_NANOS);
+        assertThat(metadataCalls[0]).as("the read itself").isPositive();
+        metadataCalls[0] = 0;
+
+        for (int borrow = 0; borrow < 3; borrow++) {
+            IndexCatalog.afterExecute(borrowed(connection, metadataCalls), sql, 0, THRESHOLD_NANOS);
+        }
+
+        assertThat(metadataCalls[0]).isZero();
+        assertThat(exporter.getFinishedLogRecordItems()).hasSize(1);
+    }
+
     /** Past the statements it remembers, a new one is read only when slow, as before. */
     @Test
     void pastTheStatementsItRemembersOnlyASlowOneIsRead() throws SQLException {
@@ -358,8 +443,12 @@ class IndexCatalogTest {
     /** A statement that took less than the threshold. */
     private void fast(String sql) throws SQLException {
         try (Statement statement = connection.createStatement()) {
-            IndexCatalog.afterExecute(statement, sql, 0, THRESHOLD_NANOS);
+            fast(statement, sql);
         }
+    }
+
+    private static void fast(Statement statement, String sql) {
+        IndexCatalog.afterExecute(statement, sql, 0, THRESHOLD_NANOS);
     }
 
     /** DDL, run and then handed over as the advice would hand it. */
@@ -379,6 +468,34 @@ class IndexCatalogTest {
 
     private static void slowOn(Statement statement, String sql) {
         IndexCatalog.afterExecute(statement, sql, THRESHOLD_NANOS, THRESHOLD_NANOS);
+    }
+
+    /**
+     * A statement of a connection as a pool hands it out: a wrapper made for this borrow, which
+     * unwraps to {@code physical} and counts every call for its metadata.
+     */
+    private static Statement borrowed(Connection physical, int[] metadataCalls) {
+        ClassLoader loader = IndexCatalogTest.class.getClassLoader();
+        Connection wrapper = (Connection) Proxy.newProxyInstance(loader, new Class<?>[] {Connection.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "isWrapperFor" -> true;
+                    case "unwrap" -> physical;
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    case "equals" -> System.identityHashCode(proxy) == System.identityHashCode(args[0]);
+                    default -> {
+                        if (method.getName().equals("getMetaData")) {
+                            metadataCalls[0]++;
+                        }
+                        yield method.invoke(physical, args);
+                    }
+                });
+        return (Statement) Proxy.newProxyInstance(loader, new Class<?>[] {Statement.class},
+                (proxy, method, args) -> {
+                    if (method.getName().equals("getConnection")) {
+                        return wrapper;
+                    }
+                    throw new UnsupportedOperationException(method.getName());
+                });
     }
 
     /** One row of {@code getIndexInfo}, as a driver answers it for a non-unique index's key part. */
