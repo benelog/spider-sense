@@ -47,17 +47,26 @@ function pointInRect(p, rect, margin = 2) {
     && p.y > rect.y - margin && p.y < rect.y + NODE_H + margin;
 }
 
-/** A bow's step, as a share of the row pitch. */
+/** A bow's step, as a share of the ordinary row pitch. */
 const BOW_SHARE = 0.6;
 
 /** The least distance between two lanes, or a lane and a node: the widest stroke and 3 px of panel. */
 const LANE = 8;
 
-/** The furthest two edges may run level closer than LANE: a channel, where lanes change. */
-const STRETCH = COL_PITCH - NODE_W;
+/** The width of a channel, between two columns: the furthest two edges may run level closer than LANE, where lanes change. */
+const CHANNEL = COL_PITCH - NODE_W;
 
 /** The steepest a stretch counts as level, and how often along x a curve's height is read. */
 const LEVEL_SLOPE = 0.25, SAMPLE = 16;
+
+/**
+ * More edges than this through one gap, or between one node and the column beside it, are drawn
+ * as one band (pages.adoc#map-edges). The random maps of the tests reach 18 in a gap and 4 in a fan.
+ */
+export const GAP_BUNDLE_AT = 20, FAN_BUNDLE_AT = 12;
+
+/** A band's stroke width, wider with its edges, which a gap of the ordinary pitch always holds. */
+export const bandWidth = (n) => Math.min(14, Math.round(2 * Math.log2(n)));
 
 const edgeKey = (e) => e.from + '\u0000' + e.to;
 
@@ -68,8 +77,8 @@ const edgeKey = (e) => e.from + '\u0000' + e.to;
  * gives `p0` and `p3`, for the lanes to carry. `between` holds the nodes of the columns it skips.
  * An edge to the same or an earlier column is a back edge. pages.adoc#map.
  */
-function edgeShape(a, b, obstacles, pitch = ROW_PITCH, gapsOnly = false) {
-  return (b.column <= a.column ? backShape : forwardShape)(a, b, obstacles, BOW_SHARE * pitch, gapsOnly);
+function edgeShape(a, b, obstacles, gapsOnly = false) {
+  return (b.column <= a.column ? backShape : forwardShape)(a, b, obstacles, BOW_SHARE * ROW_PITCH, gapsOnly);
 }
 
 function forwardShape(a, b, obstacles, bow, gapsOnly) {
@@ -160,8 +169,9 @@ const isGap = (band) => Number.isFinite(band.top + band.bottom);
 /**
  * The columns an edge crosses, each with the band nearest the line to its end, and the height it
  * would take there alone: a gap's middle, or the line itself in the open above or below a column.
+ * `known` keeps a column's bands from one edge to the next, since every edge sees the same columns.
  */
-function stopsOf({ p0, p3, between }) {
+function stopsOf({ p0, p3, between }, known = new Map()) {
   const dir = Math.sign(p3.x - p0.x);
   const columns = new Map();
   for (const o of between) columns.set(o.column, [...(columns.get(o.column) || []), o]);
@@ -171,21 +181,24 @@ function stopsOf({ p0, p3, between }) {
     const left = boxes[0].x - LANE, right = boxes[0].x + NODE_W + LANE;
     const [inX, outX] = dir > 0 ? [left, right] : [right, left];
     const line = at.y + ((p3.y - at.y) * ((inX + outX) / 2 - at.x)) / (p3.x - at.x);
-    const bands = bandsOf([...boxes].sort((a, b) => a.y - b.y));
+    if (!known.has(column)) known.set(column, bandsOf([...boxes].sort((a, b) => a.y - b.y)));
+    const bands = known.get(column);
     const index = bands.reduce((best, band, i) => (outsideBand(band, line) < outsideBand(bands[best], line) ? i : best), 0);
     const band = bands[index];
     const y = isGap(band) ? (band.top + band.bottom) / 2 : Math.min(Math.max(line, band.top + LANE), band.bottom - LANE);
-    stops.push({ band: column + ':' + index, ...band, inX, outX, y });
+    // A gap below the column's box `index - 1` is that row's pitch.
+    stops.push({ band: column + ':' + index, row: index - 1, ...band, inX, outX, y });
     at = { x: outX, y };
   }
   return stops;
 }
 
 /**
- * Gives each edge of a band its own lane, in place, and returns the row pitch that takes. A gap's
- * `n` edges spread evenly, in the order they come from and go to, which crosses fewer of them:
- * `n + 1` equal spaces of at least LANE hold them apart and off the nodes alike. In the open above
- * or below a column an edge keeps its height, moved only as far as clears the edge beside it.
+ * Gives each edge of a band its own lane, in place, and returns the pitch each row's gaps need.
+ * A gap's `n` edges spread evenly, in the order they come from and go to, which crosses fewer of
+ * them: `n + 1` equal spaces of at least LANE hold them apart and off the nodes alike. More than
+ * GAP_BUNDLE_AT share the gap's middle as one band. In the open above or below a column an edge keeps
+ * its height, moved only as far as clears the edge beside it.
  */
 function spreadLanes(routes) {
   const bands = new Map();
@@ -196,14 +209,19 @@ function spreadLanes(routes) {
       bands.set(stop.band, [...(bands.get(stop.band) || []), { stop, key, from, trend: from + to }]);
     });
   }
-  let pitch = 0;
+  const needed = new Map();
   for (const users of bands.values()) {
-    const { top, bottom } = users[0].stop;
+    const { top, bottom, row } = users[0].stop;
     if (isGap(users[0].stop)) {
+      if (users.length > GAP_BUNDLE_AT) {
+        users.forEach(({ stop }) => { stop.y = (top + bottom) / 2; stop.bundle = stop.band; });
+        needed.set(row, Math.max(needed.get(row) || 0, NODE_H + 2 * LANE + bandWidth(users.length)));
+        continue;
+      }
       users.sort((p, q) => p.trend - q.trend || p.from - q.from || p.key.localeCompare(q.key));
       const space = (bottom - top) / (users.length + 1);
       users.forEach(({ stop }, i) => { stop.y = top + space * (i + 1); });
-      pitch = Math.max(pitch, NODE_H + LANE * (users.length + 1));
+      needed.set(row, Math.max(needed.get(row) || 0, NODE_H + LANE * (users.length + 1)));
       continue;
     }
     users.sort((p, q) => p.stop.y - q.stop.y || p.key.localeCompare(q.key));
@@ -213,19 +231,21 @@ function spreadLanes(routes) {
       limit = stop.y = down ? Math.max(stop.y, limit + LANE) : Math.min(stop.y, limit - LANE);
     }
   }
-  return pitch;
+  return needed;
 }
 
 /**
  * The chain of cubics of an edge in lanes. One smooth curve cannot thread a low gap across a full
  * column, so it crosses each column level and changes height only in the channels between them.
+ * A crossing the edge shares with a band is marked `shared`, and the band is drawn in its place.
  */
 function chainOf({ p0, p3, stops }) {
   const cubics = [];
   let at = p0;
-  for (const { inX, outX, y } of stops) {
+  for (const { inX, outX, y, bundle } of stops) {
     const enter = { x: inX, y }, leave = { x: outX, y };
-    cubics.push(levelCubic(at, enter), levelCubic(enter, leave));
+    const across = levelCubic(enter, leave);
+    cubics.push(levelCubic(at, enter), bundle ? { ...across, shared: bundle } : across);
     at = leave;
   }
   cubics.push(levelCubic(at, p3));
@@ -236,6 +256,81 @@ function chainOf({ p0, p3, stops }) {
 export function edgeCurve(a, b, obstacles = []) {
   const shape = edgeShape(a, b, obstacles);
   return shape.curve || chainOf({ ...shape, stops: stopsOf(shape) });
+}
+
+/**
+ * The fans: a node's edges to the column after it, or from the one before, when they are more
+ * than FAN_BUNDLE_AT. Each is the id of a band, by edge key; an edge in two fans joins the larger.
+ * The columns never change between passes, so the fans are found once.
+ */
+function fansOf(edges, positions) {
+  const groups = new Map();
+  for (const e of edges) {
+    const a = positions.get(e.from), b = positions.get(e.to);
+    if (!a || !b || b.column !== a.column + 1) continue;
+    for (const id of [e.from + '\u0000out', e.to + '\u0000in']) groups.set(id, [...(groups.get(id) || []), e]);
+  }
+  const fans = new Map();
+  for (const [id, members] of [...groups].sort((p, q) => q[1].length - p[1].length || p[0].localeCompare(q[0]))) {
+    const free = members.filter((e) => !fans.has(edgeKey(e)));
+    if (free.length <= FAN_BUNDLE_AT) continue;
+    for (const e of free) fans.set(edgeKey(e), id);
+  }
+  return fans;
+}
+
+/** A straight cubic, so a chain can hold a vertical stretch. */
+const straight = (p0, p3) => ({ p0, c1: p0, c2: p3, p3 });
+
+/**
+ * The curves of the edges in fans, and their bands. A fan runs as a bus: its node joins a trunk
+ * in the channel level, the trunk runs up and down the channel as far as the fan's other ends,
+ * and each of them leaves it level. The fans of one channel spread across its width, in the
+ * order of their nodes' rows. The trunk and the node's own stub are the band, drawn once.
+ */
+function fanShapes(fans, edges, positions) {
+  const byFan = new Map();
+  for (const e of edges) {
+    const id = fans.get(edgeKey(e));
+    if (id) byFan.set(id, [...(byFan.get(id) || []), e]);
+  }
+  const channels = new Map();
+  for (const [id, members] of byFan) {
+    const [node, side] = id.split('\u0000');
+    const at = positions.get(node);
+    const channel = side === 'out' ? at.column : at.column - 1;
+    channels.set(channel, [...(channels.get(channel) || []), { id, node, side, at, members }]);
+  }
+  const curves = new Map(), bundles = new Map();
+  for (const [channel, list] of channels) {
+    list.sort((p, q) => p.at.y - q.at.y || p.id.localeCompare(q.id));
+    const left = PAD_X + channel * COL_PITCH + NODE_W;
+    list.forEach((fan, i) => {
+      const x = left + (CHANNEL * (i + 1)) / (list.length + 1);
+      const out = fan.side === 'out';
+      const own = { x: out ? fan.at.x + NODE_W : fan.at.x, y: fan.at.y + NODE_H / 2 };
+      const joint = { x, y: own.y };
+      const stem = { ...(out ? levelCubic(own, joint) : levelCubic(joint, own)), shared: fan.id };
+      let top = own.y, bottom = own.y;
+      for (const e of fan.members) {
+        const other = positions.get(out ? e.to : e.from);
+        const p = { x: out ? other.x : other.x + NODE_W, y: other.y + NODE_H / 2 };
+        top = Math.min(top, p.y);
+        bottom = Math.max(bottom, p.y);
+        const end = { x, y: p.y };
+        const trunk = p.y === own.y ? [] : [{ ...(out ? straight(joint, end) : straight(end, joint)), shared: fan.id }];
+        const cubics = out ? [stem, ...trunk, levelCubic(end, p)] : [levelCubic(p, end), ...trunk, stem];
+        curves.set(edgeKey(e), { p0: cubics[0].p0, p3: cubics.at(-1).p3, cubics });
+      }
+      const trunk = [{ x, y: top }, { x, y: bottom }];
+      bundles.set(fan.id, {
+        id: fan.id, kind: fan.side, node: fan.node, members: fan.members.map(edgeKey),
+        // The band ends on the node when the edges arrive there, so it carries their arrowhead.
+        lines: out ? [[own, joint], trunk] : [trunk, [joint, own]], arrow: !out,
+      });
+    });
+  }
+  return { curves, bundles };
 }
 
 /** A curve's height every SAMPLE px of x, a map from x / SAMPLE. */
@@ -256,59 +351,100 @@ function isLevel(heights, x, y) {
   return Math.abs(y - (heights.get(x - 1) ?? Infinity)) <= SAMPLE * LEVEL_SLOPE;
 }
 
-/** Whether two curves run level, closer than LANE, for further than STRETCH. */
-function runTogether(a, b) {
-  let run = 0;
-  for (const [x, y] of a) {
-    const other = b.get(x);
-    run = other !== undefined && Math.abs(y - other) < LANE && isLevel(a, x, y) && isLevel(b, x, other) ? run + SAMPLE : 0;
-    if (run + 2 * SAMPLE > STRETCH) return true;   // A run can be a sample longer at either end.
+/**
+ * The pairs of curves that run level, closer than LANE, for further than a channel: every curve's
+ * heights are indexed by x, so each is compared with its neighbours at that x alone.
+ */
+function pairsTogether(heights) {
+  const byX = new Map();
+  heights.forEach((curve, i) => {
+    for (const [x, y] of curve) {
+      const at = byX.get(x);
+      if (at) at.push({ y, i }); else byX.set(x, [{ y, i }]);
+    }
+  });
+  const runs = new Map(), pairs = new Set();
+  for (const x of [...byX.keys()].sort((p, q) => p - q)) {
+    const at = byX.get(x).sort((p, q) => p.y - q.y);
+    for (let a = 0; a < at.length; a++) {
+      for (let b = a + 1; b < at.length && at[b].y - at[a].y < LANE; b++) {
+        if (!isLevel(heights[at[a].i], x, at[a].y) || !isLevel(heights[at[b].i], x, at[b].y)) continue;
+        const pair = Math.min(at[a].i, at[b].i) * heights.length + Math.max(at[a].i, at[b].i);
+        const run = runs.get(pair);
+        const length = run && run.x === x - 1 ? run.length + SAMPLE : SAMPLE;
+        runs.set(pair, { x, length });
+        if (length + 2 * SAMPLE > CHANNEL) pairs.add(pair);   // A run can be a sample longer at either end.
+      }
+    }
   }
-  return false;
+  return pairs;
 }
 
-/** The keys of the bows and plain curves that run along another edge, one of each pair. */
+/**
+ * The keys of the bows and plain curves that run along another edge, one of each pair. The
+ * stretches the edges share with a band are left out: there they run together by design.
+ */
 function curvesToMove(shapes) {
-  const heights = new Map(shapes.map((shape) => [shape.key, heightsOf(shape.curve)]));
+  const together = pairsTogether(shapes.map((shape) => heightsOf(ownPart(shape.curve))));
   const moved = new Set();
-  for (const shape of shapes) {
-    if (shape.stops || !shape.between.length) continue;
-    const mine = heights.get(shape.key);
-    if (shapes.some((other) => other !== shape && !moved.has(other.key) && runTogether(mine, heights.get(other.key)))) moved.add(shape.key);
-  }
+  shapes.forEach((shape, i) => {
+    if (shape.stops || !shape.between.length) return;
+    const along = (j) => together.has(Math.min(i, j) * shapes.length + Math.max(i, j));
+    if (shapes.some((other, j) => j !== i && !moved.has(other.key) && along(j))) moved.add(shape.key);
+  });
   return moved;
 }
 
 /**
- * The curves of all the edges and the layout they fit: one pass over the map, since a lane depends
- * on who else is in the gap. Each edge first does what it would alone. A gap too low for the edges
- * left over raises the row pitch of the whole map and starts again, and so does a bow or a plain
- * curve running along another edge, which takes a lane. Edges go in key order, whatever the API lists.
+ * The curves of all the edges, their bands and the layout they fit: one pass over the map, since
+ * a lane depends on who else is in the gap. The fans are bands from the start. Every other edge
+ * first does what it would alone. A gap too low for the edges left over raises the pitch of its
+ * row and starts again, and so does a bow or a plain curve running along another edge, which takes
+ * a lane. Edges go in key order, whatever the API lists.
  */
 export function routeEdges(nodes, edges) {
   const inLanes = new Set();
   const ordered = [...edges].sort((p, q) => edgeKey(p).localeCompare(edgeKey(q)));
-  let pitch = ROW_PITCH;
+  const pitches = [];
+  let fans = null;
   for (;;) {
-    const placed = layout(nodes, edges, pitch);
+    const placed = layout(nodes, edges, pitches);
     const boxes = nodes.map((n) => ({ id: n.id, ...placed.positions.get(n.id) }));
-    const shapes = ordered.filter((e) => placed.positions.has(e.from) && placed.positions.has(e.to)).map((e) => ({
-      key: edgeKey(e),
-      ...edgeShape(placed.positions.get(e.from), placed.positions.get(e.to),
-        boxes.filter((o) => o.id !== e.from && o.id !== e.to), pitch, inLanes.has(edgeKey(e))),
-    }));
+    const drawable = ordered.filter((e) => placed.positions.has(e.from) && placed.positions.has(e.to));
+    if (!fans) fans = fansOf(drawable, placed.positions);
+    const fanned = fanShapes(fans, drawable, placed.positions);
+    const shapes = drawable.map((e) => {
+      const key = edgeKey(e);
+      if (fanned.curves.has(key)) return { key, curve: fanned.curves.get(key), between: [] };
+      return {
+        key,
+        ...edgeShape(placed.positions.get(e.from), placed.positions.get(e.to),
+          boxes.filter((o) => o.id !== e.from && o.id !== e.to), inLanes.has(key)),
+      };
+    });
     const routes = shapes.filter((shape) => !shape.curve);
-    for (const route of routes) route.stops = stopsOf(route);
-    const needed = spreadLanes(routes);
-    if (needed > pitch) {
-      pitch = needed;
-      continue;
+    const known = new Map();
+    for (const route of routes) route.stops = stopsOf(route, known);
+    let raised = false;
+    for (const [row, pitch] of spreadLanes(routes)) {
+      if (pitch <= (pitches[row] ?? ROW_PITCH)) continue;
+      pitches[row] = pitch;
+      raised = true;
     }
-    for (const route of routes) route.curve = chainOf(route);
-    // Each pass raises the pitch or adds to the lanes, or it is the last: this cannot spin in a tab.
+    if (raised) continue;
+    const bundles = new Map(fanned.bundles);
+    for (const route of routes) {
+      route.curve = chainOf(route);
+      for (const { bundle, inX, outX, y } of route.stops) {
+        if (!bundle) continue;
+        if (!bundles.has(bundle)) bundles.set(bundle, { id: bundle, kind: 'gap', members: [], lines: [[{ x: inX, y }, { x: outX, y }]], arrow: false });
+        bundles.get(bundle).members.push(route.key);
+      }
+    }
+    // Each pass raises a row's pitch or adds to the lanes, or it is the last: this cannot spin in a tab.
     const before = inLanes.size;
     for (const key of curvesToMove(shapes)) inLanes.add(key);
-    if (inLanes.size === before) return { placed, curves: new Map(shapes.map((shape) => [shape.key, shape.curve])) };
+    if (inLanes.size === before) return { placed, curves: new Map(shapes.map((shape) => [shape.key, shape.curve])), bundles };
   }
 }
 
@@ -320,7 +456,8 @@ const span = (cubic) => Math.hypot(cubic.p3.x - cubic.p0.x, cubic.p3.y - cubic.p
 
 /** The point of a curve at `t`, which runs along the length of a chain. */
 export function curveAt(curve, t) {
-  const cubics = cubicsOf(curve);
+  if (!curve.cubics) return cubicAt(curve.p0, curve.c1, curve.c2, curve.p3, t);
+  const cubics = curve.cubics;
   let left = t * cubics.reduce((sum, cubic) => sum + span(cubic), 0);
   for (const cubic of cubics) {
     if (left <= span(cubic) || cubic === cubics.at(-1)) return cubicAt(cubic.p0, cubic.c1, cubic.c2, cubic.p3, left / span(cubic));
@@ -346,20 +483,47 @@ const sampleCount = (curve) => Math.max(60, Math.ceil(span(curve) / 2));
 
 /**
  * Samples the curve and reports whether any sample lands inside one of the rects. `skip` is
- * the share of the curve at either end left out of the test.
+ * the share of the curve at either end left out of the test. The rects are grouped by their
+ * left edge, so a sample is tested against the one column it can be in.
  */
 export function crosses(curve, rects, steps = sampleCount(curve), skip = 0) {
+  if (!rects.length) return false;
+  const columns = new Map();
+  for (const rect of rects) columns.set(rect.x, [...(columns.get(rect.x) || []), rect]);
+  const lefts = [...columns.keys()].sort((a, b) => a - b);
   for (let i = 0; i <= steps; i++) {
     if (i / steps < skip || i / steps > 1 - skip) continue;
     const p = curveAt(curve, i / steps);
-    for (const rect of rects) if (pointInRect(p, rect)) return true;
+    let lo = 0, hi = lefts.length;   // the first left edge at or past the point
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (lefts[mid] < p.x + 2) lo = mid + 1; else hi = mid;
+    }
+    for (let k = lo - 1; k >= 0 && lefts[k] > p.x - NODE_W - 2; k--) {
+      for (const rect of columns.get(lefts[k])) if (pointInRect(p, rect)) return true;
+    }
   }
   return false;
 }
 
+/** The path of a curve. A stretch shared with a band is left out, and the path starts again after it. */
 export function curvePath(curve) {
-  return `M${curve.p0.x},${curve.p0.y} ` + cubicsOf(curve)
-    .map(({ c1, c2, p3 }) => `C${c1.x},${c1.y} ${c2.x},${c2.y} ${p3.x},${p3.y}`).join(' ');
+  let d = '', at = null;
+  for (const { p0, c1, c2, p3, shared } of cubicsOf(curve)) {
+    if (shared) { at = null; continue; }
+    if (!at) d += `M${p0.x},${p0.y} `;
+    d += `C${c1.x},${c1.y} ${c2.x},${c2.y} ${p3.x},${p3.y} `;
+    at = p3;
+  }
+  return d.trim();
+}
+
+/** Whether a curve ends in a band, which then carries the arrowhead. */
+export const endsShared = (curve) => !!cubicsOf(curve).at(-1).shared;
+
+/** The path of a band: its straight lines, each its own subpath. */
+export function bandPath(bundle) {
+  return bundle.lines.map(([p, q]) => `M${p.x},${p.y} L${q.x},${q.y}`).join(' ');
 }
 
 /**
@@ -397,17 +561,27 @@ function curvesIn(box, heights) {
   return hits;
 }
 
+/** The part of a curve drawn as its own: all of it, or what is left out of the bands. */
+function ownPart(curve) {
+  const own = cubicsOf(curve).filter((cubic) => !cubic.shared);
+  return own.length === cubicsOf(curve).length ? curve : { p0: own[0].p0, p3: own.at(-1).p3, cubics: own };
+}
+
 /**
  * The middle of each label `{ key, curve, width }`: on its curve, at the place nearest 40% of its
  * length clear of the nodes and the labels placed so far, or overlapping them least. It keeps off
- * other edges where it can, as a label on a crossing reads as theirs. An edge too short to show
- * beside its label has it just above. The shortest go first, having the fewest places.
+ * other edges where it can, as a label on a crossing reads as theirs, and off the bands, where
+ * it would read as the band's. An edge too short to show beside its label has it just above.
+ * The shortest go first, having the fewest places.
  */
 export function placeLabels(labels, nodes) {
   const taken = nodes.map((o) => ({ x: o.x, y: o.y, width: NODE_W, height: NODE_H }));
   const heights = new Map(labels.map(({ key, curve }) => [key, heightsOf(curve)]));
   const points = new Map();
-  for (const { key, curve, width } of [...labels].sort((p, q) => span(p.curve) - span(q.curve) || p.key.localeCompare(q.key))) {
+  const own = new Map(labels.map(({ key, curve }) => [key, ownPart(curve)]));
+  const length = (key) => span(own.get(key));
+  for (const { key, width } of [...labels].sort((p, q) => length(p.key) - length(q.key) || p.key.localeCompare(q.key))) {
+    const curve = own.get(key);
     const others = [...heights].filter(([other]) => other !== key).map(([, curveHeights]) => curveHeights);
     const lift = span(curve) < 2 * width ? LABEL_H / 2 + 3 : 0;
     let best = null;
@@ -435,9 +609,10 @@ function compareNodes(a, b) {
  * source, then every external target. Inside a column, nodes are ordered by the mean row of
  * their callers in earlier columns, then by name, and a node no earlier column calls comes after
  * the ones that have a caller. The columns are ordered from the left, so each one has its
- * callers' rows to read. `pitch` is the distance between two rows, which routeEdges may raise.
+ * callers' rows to read. `pitches` holds, by row, the distance to the next row where routeEdges
+ * raised it for the lanes of a gap; any other row is ROW_PITCH from the next.
  */
-export function layout(nodes, edges, pitch = ROW_PITCH) {
+export function layout(nodes, edges, pitches = []) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const kindOf = (id) => (byId.get(id) || {}).kind;
   const parents = new Map(), children = new Map();
@@ -501,22 +676,25 @@ export function layout(nodes, edges, pitch = ROW_PITCH) {
     return placedRows.length ? placedRows.reduce((sum, row) => sum + row, 0) / placedRows.length : Infinity;
   };
   const positions = new Map();
-  let rows = 1;
+  const rowY = [PAD_Y];
+  const yOf = (row) => {
+    while (rowY.length <= row) rowY.push(rowY.at(-1) + (pitches[rowY.length - 1] ?? ROW_PITCH));
+    return rowY[row];
+  };
   for (const c of [...columns.keys()].sort((a, b) => a - b)) {
     const list = columns.get(c);
     const means = new Map(list.map((n) => [n.id, meanCallerRow(n.id)]));
     list.sort((a, b) => (means.get(a.id) === means.get(b.id) ? compareNodes(a, b) : means.get(a.id) - means.get(b.id)));
-    rows = Math.max(rows, list.length);
     list.forEach((n, i) => {
       rowOf.set(n.id, i);
-      positions.set(n.id, { x: PAD_X + c * COL_PITCH, y: PAD_Y + i * pitch, column: c });
+      positions.set(n.id, { x: PAD_X + c * COL_PITCH, y: yOf(i), column: c });
     });
   }
   const columnCount = Math.max(1, columns.size ? Math.max(...columns.keys()) + 1 : 1);
   return {
     positions,
     width: Math.max(columnCount * COL_PITCH, PAD_X * 2 + (columnCount - 1) * COL_PITCH + NODE_W),
-    height: PAD_Y * 2 + (rows - 1) * pitch + NODE_H,
+    height: rowY.at(-1) + NODE_H + PAD_Y,
     columns: columnCount,
   };
 }
@@ -528,6 +706,7 @@ export function render(root, ctx) {
   let drawerChart = null;
   const nodeRefs = new Map();
   const edgeRefs = new Map();
+  const bandRefs = new Map();
   let highlighted = null;
   let drawing = null;   // the SVG on the page and its natural size, or null when none is
   let natural = false;
@@ -598,29 +777,37 @@ export function render(root, ctx) {
 
   /**
    * Dims what is not highlighted. `highlighted` is a node, which keeps its neighbours and the
-   * edges among them, or an edge, which keeps itself and its two nodes; with neither, the
-   * service filter keeps the chosen service and its neighbours.
+   * edges among them, an edge, which keeps itself and its two nodes, or a band, which keeps its
+   * edges and their nodes; with none, the service filter keeps the chosen service and its
+   * neighbours. A band dims when every edge in it does.
    */
   function applyDim() {
     const svg = svgBox.querySelector('svg');
     if (!svg) return;
     let keep = null;
-    let keepEdge = null;
+    let keepEdges = null;
     if (highlighted && highlighted.edge) {
-      keepEdge = highlighted.edge;
-      keep = new Set(keepEdge.split('\u0000'));
+      keepEdges = new Set([highlighted.edge]);
+      keep = new Set(highlighted.edge.split('\u0000'));
+    } else if (highlighted && highlighted.band) {
+      keepEdges = new Set(bandRefs.get(highlighted.band).members);
+      keep = new Set([...keepEdges].flatMap((key) => key.split('\u0000')));
     } else if (highlighted) keep = neighboursOf(highlighted.node);
     else if (api.state.service) {
       const id = 'svc:' + api.state.service;
       if (nodeRefs.has(id)) keep = neighboursOf(id);
     }
+    const dimEdge = (key) => {
+      const [from, to] = key.split('\u0000');
+      return keepEdges ? !keepEdges.has(key) : !!keep && !(keep.has(from) && keep.has(to));
+    };
     for (const [id, ref] of nodeRefs) ref.g.classList.toggle('dim', !!keep && !keep.has(id));
     for (const [key, ref] of edgeRefs) {
-      const [from, to] = key.split('\u0000');
-      const dim = keepEdge ? key !== keepEdge : !!keep && !(keep.has(from) && keep.has(to));
+      const dim = dimEdge(key);
       ref.g.classList.toggle('dim', dim);
       ref.labelG.classList.toggle('dim', dim);
     }
+    for (const ref of bandRefs.values()) ref.g.classList.toggle('dim', ref.members.every(dimEdge));
   }
 
   // --- drawing ----------------------------------------------------------
@@ -630,9 +817,10 @@ export function render(root, ctx) {
     const edges = data.edges || [];
     nodeRefs.clear();
     edgeRefs.clear();
-    // The curves come first: their lanes set the row pitch, and the viewBox grows around a bow.
+    bandRefs.clear();
+    // The curves come first: their lanes set the row pitches, and the viewBox grows around a bow.
     const routed = routeEdges(nodes, edges);
-    const curves = routed.curves;
+    const { curves, bundles } = routed;
     placed = routed.placed;
     seedServices(nodes.filter((n) => n.kind === 'service').map((n) => n.name));
 
@@ -661,11 +849,14 @@ export function render(root, ctx) {
     svg.appendChild(defs);
 
     const edgeLayer = svgElement('g', { class: 'map-edges' });
+    // The bands ride over the edges, whose own paths leave out the stretch each band draws.
+    const bandLayer = svgElement('g', { class: 'map-bands' });
     const nodeLayer = svgElement('g', { class: 'map-nodes' });
     // The labels ride above the nodes, so a halo that reaches over a node edge is
     // still readable instead of being painted over.
     const labelLayer = svgElement('g', { class: 'map-labels' });
     svg.appendChild(edgeLayer);
+    svg.appendChild(bandLayer);
     svg.appendChild(nodeLayer);
     svg.appendChild(labelLayer);
 
@@ -678,6 +869,7 @@ export function render(root, ctx) {
       edgeLayer.appendChild(drawn.edge);
       labelLayer.appendChild(drawn.label);
     }
+    for (const bundle of bundles.values()) bandLayer.appendChild(drawBand(bundle));
     for (const n of nodes) {
       const g = drawNode(n);
       if (g) nodeLayer.appendChild(g);
@@ -699,8 +891,9 @@ export function render(root, ctx) {
     g.addEventListener('mouseenter', () => { highlighted = { edge: edgeKey(e) }; applyDim(); });
     g.addEventListener('mouseleave', () => { highlighted = null; applyDim(); });
     const path = svgElement('path', {
-      class: 'map-edge-path', d: curvePath(curve),
-      'stroke-width': width.toFixed(2), 'marker-end': 'url(#map-arrow)',
+      class: 'map-edge-path', d: curvePath(curve), 'stroke-width': width.toFixed(2),
+      // An edge that ends in a band leaves the arrowhead to it.
+      ...(endsShared(curve) ? {} : { 'marker-end': 'url(#map-arrow)' }),
     }, svgElement('title', {}, edgeTitle(e)));
     g.appendChild(path);
     const labelG = svgElement('g', { class: 'map-edge-label-g' + (e.errors ? ' is-bad' : '') });
@@ -730,6 +923,44 @@ export function render(root, ctx) {
       'avg ' + dur(e.avgMs),
       'p95 ' + dur(e.p95Ms),
     ].filter(Boolean).join(' · ');
+  }
+
+  /**
+   * A band: one stroke for the edges that share a gap, or a node's fan to the column beside it,
+   * with the detail in its tooltip, and read out when it has the focus. Hovering or focusing it
+   * highlights its edges and their nodes, as hovering an edge highlights its two.
+   */
+  function drawBand(bundle) {
+    const g = svgElement('g', { class: 'map-band', 'data-band': bundle.id, tabindex: '0', role: 'img' });
+    const title = svgElement('title', {});
+    const path = svgElement('path', {
+      class: 'map-band-path', d: bandPath(bundle), 'stroke-width': bandWidth(bundle.members.length),
+      ...(bundle.arrow ? { 'marker-end': 'url(#map-arrow)' } : {}),
+    }, title);
+    g.appendChild(path);
+    g.addEventListener('mouseenter', () => { highlighted = { band: bundle.id }; applyDim(); });
+    g.addEventListener('mouseleave', () => { highlighted = null; applyDim(); });
+    g.addEventListener('focus', () => { highlighted = { band: bundle.id }; applyDim(); });
+    g.addEventListener('blur', () => { highlighted = null; applyDim(); });
+    const ref = { g, title, bundle, members: bundle.members };
+    bandRefs.set(bundle.id, ref);
+    describeBand(ref);
+    return g;
+  }
+
+  /** The band's text: what it bundles, then each edge with its calls, twelve at most. */
+  function describeBand(ref) {
+    const { bundle } = ref;
+    const byKey = new Map((data.edges || []).map((e) => [edgeKey(e), e]));
+    const members = bundle.members.map((key) => byKey.get(key)).filter(Boolean);
+    const head = bundle.kind === 'gap' ? counted(members.length, 'edge') + ' through this gap, as one band'
+      : bundle.kind === 'out' ? counted(members.length, 'call') + ' from ' + nameOf(bundle.node) + ' to the next column, as one band'
+        : counted(members.length, 'call') + ' into ' + nameOf(bundle.node) + ' from the column before, as one band';
+    const lines = members.slice(0, 12).map((e) => nameOf(e.from) + ' → ' + nameOf(e.to) + ': ' + counted(e.calls, 'call') + (e.errors ? ', ' + counted(e.errors, 'error') : ''));
+    if (members.length > lines.length) lines.push('… and ' + (members.length - lines.length) + ' more');
+    const text = [head, ...lines].join('\n');
+    ref.title.textContent = text;
+    ref.g.setAttribute('aria-label', text);
   }
 
   function drawNode(n) {
@@ -847,6 +1078,7 @@ export function render(root, ctx) {
         ...(e.errors ? [svgElement('tspan', { class: 'map-edge-err', dx: '5' }, count(e.errors) + ' err')] : []));
       sizeHalo(ref);
     }
+    for (const ref of bandRefs.values()) describeBand(ref);
     applyDim();
   }
 
@@ -948,6 +1180,7 @@ export function render(root, ctx) {
       noDrawing();
       nodeRefs.clear();
       edgeRefs.clear();
+      bandRefs.clear();
       fill(svgBox, noDataYet(nodes.length
         ? 'No call has been traced between these nodes in this window. Send some traffic, or widen the range in the top bar.'
         : 'Nothing has been traced yet. Attach Spider Sense to an application, or point any OTLP/HTTP sender at this collector.'));

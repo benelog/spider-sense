@@ -238,7 +238,8 @@ A full-height panel holds one SVG, drawn by hand without a library.
 The layout runs left to right in columns: the `user` node first, then the services ordered by the longest path from a source, then the external nodes (databases, hosts, destinations) in the last column.
 A service that no traced call reaches is a source.
 A cycle has no longest path, so the call that closes it is set aside for the layout: a walk from the sources, then from the services the `user` node calls, then from the rest, each by name, finds that call, and the services of a cycle start in the first service column whatever order the API lists them in.
-Nodes within a column are ordered by the mean row of their callers in earlier columns, ties by name, and spaced evenly.
+Nodes within a column are ordered by the mean row of their callers in earlier columns, ties by name, one row each.
+The rows are 96 px apart, except where a gap between two of them needs more for the edges that run through it (<<map-edges,below>>).
 A node with no caller in an earlier column comes after the ones that have one, by name.
 So a service's database sits level with it and most edges stay short, and the order depends on the nodes and the edges alone, not on the order the API lists them.
 The layout, the lanes of the edges and the places of their labels are computed once per set of nodes and edges and kept while Live refreshes the numbers, so nothing jumps.
@@ -257,27 +258,36 @@ The service filter dims every node and edge that is neither the chosen service n
 An edge is a cubic curve from the right edge of the caller to the left edge of the callee, with an arrowhead.
 Its stroke width is `1 + log10(calls)`, capped at 5, in `--silk` at 60% opacity, or `--err` when the edge carries errors.
 No edge runs under a node it does not join.
-An edge that skips a column bows around the nodes in between: its control points are pushed up or down by 0.6 row pitches, away from the nearest node it would otherwise cross, and a further 0.6 each time that is not enough, four times at most.
+An edge that skips a column bows around the nodes in between: its control points are pushed up or down by 0.6 of the ordinary row pitch, 58 px, away from the nearest node it would otherwise cross, and a further 0.6 each time that is not enough, four times at most.
 When no bow clears them, the edge runs through the gaps between the rows instead, as a chain of cubics.
 It crosses each column level, in a lane of its own, and changes height only in the channels between the columns.
 The edges that share a gap spread evenly across its height, in the order they come from and go to, so `n` edges leave `n + 1` equal spaces.
 Each space is at least 8 px, which holds two edges apart and off the nodes alike.
 A gap of the usual 32 px therefore holds three edges.
-A gap with more raises the row pitch of the whole map from 96 px to `64 + 8 × (n + 1)` px, so the map grows taller rather than letting two edges coincide.
+A gap with more raises the pitch of its own row, the distance to the row below it in every column, from 96 px to `64 + 8 × (n + 1)` px, and the other rows keep theirs, so the map grows by what its crowded gaps need and no more.
+A row is raised in the pass that finds a gap of it too low and is never lowered, so a later pass that routes an edge elsewhere can leave it a little taller than its gaps then need.
+More than 20 edges through one gap are drawn as one band instead of 21 or more lanes: they share the gap's middle, the row keeps the pitch its other columns need, and the band is one stroke in `--silk`, 7 to 14 px wide with the count, with round ends.
+A node with more than 12 edges to the column after it, or from the column before it, is joined to them by a band as well, a bus: the node runs level to a trunk in the channel, the trunk runs up and down the channel as far as the other ends, and each of them leaves it level, with its own arrowhead; the fans of one channel share its width, in the order of their rows.
+An edge is in one fan at most, the larger when it could be in two.
+A band is drawn once, over the edges, whose own paths leave out the stretch they share, and a band that ends on a node carries the arrowhead for its edges.
+Its tooltip says what it bundles and lists its edges with their calls and errors, twelve at most, and it takes the keyboard focus, which reads the same and highlights its edges and their nodes, as hovering it does.
+The demo and any map of a handful of services stay below both thresholds, so there every edge has a lane of its own.
 In the open above or below a column, an edge keeps the height of the line to its callee and moves only as far as clears the edge beside it.
 A bow or a plain curve that runs level along another edge takes a lane as well.
-So no two edges run level closer than 8 px for further than 60 px, the width of a channel, where lanes change.
-A call that closes a cycle runs back to an earlier column, or to its own node, so it goes the other way: from the left edge of the caller to the right edge of the callee, a quarter of the node's height below the middle, bowed below the row by 0.6 row pitches, or above it from a quarter above the middle, and further each time that is not enough to clear both end nodes and every node in the columns it spans, four times at most.
+So no two edges run level closer than 8 px for further than 60 px, the width of a channel, where lanes change, unless they are in one band.
+A call that closes a cycle runs back to an earlier column, or to its own node, so it goes the other way: from the left edge of the caller to the right edge of the callee, a quarter of the node's height below the middle, bowed below the row by 0.6 of the ordinary row pitch, or above it from a quarter above the middle, and further each time that is not enough to clear both end nodes and every node in the columns it spans, four times at most.
 When no bow clears them, it runs through the gaps of the columns in between as a forward edge does, and a service calling itself in a full column takes the smallest bow, which stays in the gap beside its node.
 It never shares an end or a stretch with the forward edge of the same pair.
 Its label sits on the curve, with a small `--bg-panel` halo that breaks the line, so it reads as that edge's and no other's.
 The label takes the place nearest 40% of the edge's length that keeps off the nodes and the other labels, and off the other edges where it can, since a label on a crossing reads as theirs.
 It moves along its own edge to find that place, and no further than 70% of the length, so it never touches the arrowhead.
-An edge shorter than twice its label would vanish behind it, so its label sits just above the curve instead.
+An edge in a band finds that place on the part it draws itself, so its label never sits on the band and reads as the band's.
+An edge shorter than twice its label would vanish behind it, so its label sits just above the curve instead; an edge in a fan, whose own part is its stub from the trunk, has it there.
 The label gives the calls, and the errors in `--err` when there are any.
 The average and the p95 are in the hover tooltip.
-Hovering a node highlights it, its neighbours and the edges among them, and hovering an edge highlights it and the two nodes it joins; everything else dims.
-A dimmed node or edge fades to 22%, all but its text, which turns `--text-muted` and stays readable.
+Hovering a node highlights it, its neighbours and the edges among them, hovering an edge highlights it and the two nodes it joins, and hovering a band, or focusing it, highlights its edges and their nodes; everything else dims.
+A band dims when every edge in it does.
+A dimmed node, edge or band fades to 22%, all but its text, which turns `--text-muted` and stays readable.
 
 A click on a node, or Enter or Space on a focused one, opens a drawer on the right, 420 px wide like the span drawer, with the node's name and kind.
 For a service the drawer holds the stat tiles (requests, Apdex, error rate, p95, rps), the Response summary bars, the Load chart for the window, fetched from `+/api/services/{name}+` and drawn as the Overview draws it in Load mode, and buttons for *Service*, *Scatter* and *Traces*, each filtered to that service.

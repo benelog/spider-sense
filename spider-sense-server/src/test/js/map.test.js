@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   layout, edgeCurve, crosses, curveAt, curveBounds, cubicAt, curvePath, fitScale, routeEdges, placeLabels, labelWidth,
+  bandPath, endsShared, bandWidth, GAP_BUNDLE_AT, FAN_BUNDLE_AT,
 } from '../../main/resources/public/assets/js/pages/map.js';
 
 const node = (id, kind, name = id) => ({ id, kind, name });
@@ -67,13 +68,14 @@ function realMap() {
   };
 }
 
-/** Every edge of a map as the page routes it, with the boxes of all its nodes. */
+/** Every edge of a map as the page routes it, with the boxes of all its nodes and the bands. */
 function routed({ nodes, edges }) {
-  const { placed, curves } = routeEdges(nodes, edges);
+  const { placed, curves, bundles } = routeEdges(nodes, edges);
   return {
     positions: placed.positions,
     boxes: nodes.map((n) => ({ id: n.id, ...placed.positions.get(n.id) })),
     curves: edges.map((e) => curves.get(keyOf(e))),
+    bundles,
   };
 }
 
@@ -119,14 +121,18 @@ function profileOf(curve) {
   return heights;
 }
 
-/** The pairs of edges that run level, one in four at most, closer than APART for further than ALONG. */
-function sharedStretches(edges, curves) {
+/**
+ * The pairs of edges that run level, one in four at most, closer than APART for further than ALONG.
+ * Two edges of one band share its stretch by design, so such a pair is left out.
+ */
+function sharedStretches(edges, curves, bundles = new Map()) {
   const walks = edges.map((e, i) => (e.from === e.to ? null : profileOf(curves[i])));
   const level = (heights, x) => Math.abs(heights.get(x) - heights.get(x - 2)) <= 0.5;
+  const banded = (a, b) => [...bundles.values()].some(({ members }) => members.includes(keyOf(a)) && members.includes(keyOf(b)));
   const shared = [];
   edges.forEach((e, i) => {
     for (let j = i + 1; j < edges.length; j++) {
-      if (!walks[i] || !walks[j]) continue;
+      if (!walks[i] || !walks[j] || banded(e, edges[j])) continue;
       let run = 0, longest = 0;
       for (const x of [...walks[i].keys()].sort((p, q) => p - q)) {
         const together = walks[j].has(x) && walks[i].has(x - 2) && walks[j].has(x - 2)
@@ -275,7 +281,7 @@ test('no two edges of the issue map run together, and the map keeps its row pitc
   assert.equal(positions.get('svc:spring-orders').y - positions.get('svc:servlet-warehouse').y, 96);
 });
 
-test('a gap too low for its edges raises the row pitch of the whole map, and no two coincide', () => {
+test('a gap too low for its edges raises the pitch of its own row, the other rows keep theirs, and no two coincide', () => {
   const rows = [0, 1, 2, 3, 4, 5, 6, 7, 8];
   const nodes = [
     ...['a', 'b', 'c', 's'].map((name) => node('svc:' + name, 'service', name)),
@@ -292,10 +298,13 @@ test('a gap too low for its edges raises the row pitch of the whole map, and no 
   const { positions, curves, boxes } = routed({ nodes, edges });
   const crowded = edges.map((e, i) => ({ e, curve: curves[i] })).filter(({ e }) => e.from === 'svc:s');
   const lanes = crowded.map(({ curve }) => laneOf(curve, 2)).sort((a, b) => a - b);
-  assert.equal(positions.get('svc:m1').y - positions.get('svc:m0').y, 112, 'five edges take 48 px of gap: 64 + 8 × 6');
+  const pitchOf = (i) => positions.get('svc:m' + (i + 1)).y - positions.get('svc:m' + i).y;
+  assert.equal(pitchOf(3), 112, 'five edges take 48 px of the gap under row 3: 64 + 8 × 6');
+  assert.deepEqual(rows.slice(0, -1).filter((i) => i !== 3).map(pitchOf), [96, 96, 96, 96, 96, 96, 96], 'the other rows keep the ordinary pitch');
   const top = positions.get('svc:m3').y + 64;
   assert.deepEqual(lanes, [top + 8, top + 16, top + 24, top + 32, top + 40], 'each 8 px from the next, and from the nodes');
-  assert.equal(new Set(rows.map((i) => positions.get('svc:n' + i).y - positions.get('svc:m' + i).y)).size, 1, 'every row moves together');
+  for (const i of rows) assert.equal(positions.get('svc:n' + i).y, positions.get('svc:m' + i).y, 'a row is level across the columns');
+  assert.equal(positions.get('db:7').y - positions.get('db:0').y, 7 * 96 + 16, 'the map is taller by what the one gap needs');
   assert.deepEqual(sharedStretches(edges, curves), []);
   edges.forEach((e, i) => assert.deepEqual(nodesUnder(e, curves[i], boxes), [], e.from + ' to ' + e.to));
 });
@@ -483,20 +492,182 @@ test('on any map no edge runs under a node it does not join', () => {
   assert.ok(chains > 0, 'some of those maps need the gaps');
 });
 
-test('on any map no two edges read as one, whatever the pitch it takes', () => {
+test('on any map no two edges read as one, whatever the pitch it takes, unless they are in one band', () => {
   let state = 489;
   const random = () => { state = (state * 1664525 + 1013904223) % 4294967296; return state / 4294967296; };
-  let raised = 0;
+  let raised = 0, bands = 0;
   for (let i = 0; i < 30; i++) {
     const map = randomMap(random);
-    const { curves, positions } = routed(map);
-    assert.deepEqual(sharedStretches(map.edges, curves), [], 'map ' + i);
+    const { curves, positions, bundles } = routed(map);
+    bands += bundles.size;
+    assert.deepEqual(sharedStretches(map.edges, curves, bundles), [], 'map ' + i);
     const listed = routed({ nodes: [...map.nodes].reverse(), edges: [...map.edges].reverse() });
     assert.deepEqual([...listed.curves].reverse(), curves, 'map ' + i + ', listed the other way round');
     const heights = [...new Set([...positions.values()].map((p) => p.y))].sort((a, b) => a - b);
-    if (heights[1] - heights[0] > 96) raised++;
+    if (heights.some((y, i) => i && y - heights[i - 1] > 96)) raised++;
   }
   assert.ok(raised > 0, 'some of those maps need taller gaps');
+  assert.equal(bands, 0, 'none of those maps is dense enough for a band, so every edge has a lane of its own');
+});
+
+/** A map of `count` services in one column, each called 1,234 times by `svc:a` in the column before. */
+function fanMap(count) {
+  const callees = Array.from({ length: count }, (_, i) => 'svc:b' + String(i).padStart(2, '0'));
+  return {
+    nodes: [node('svc:a', 'service', 'a'), ...callees.map((id) => node(id, 'service', id.slice(4)))],
+    edges: callees.map((to) => ({ from: 'svc:a', to, calls: 1234, errors: 0 })),
+  };
+}
+
+test('a node calling more than FAN_BUNDLE_AT nodes in the next column runs to them as one band, a bus in the channel', () => {
+  const map = fanMap(FAN_BUNDLE_AT + 1);
+  const { curves, bundles, positions } = routed(map);
+  assert.equal(bundles.size, 1);
+  const band = bundles.get('svc:a\u0000out');
+  assert.equal(band.kind, 'out');
+  assert.equal(band.members.length, FAN_BUNDLE_AT + 1);
+  assert.equal(band.arrow, false, 'the edges reach their callees themselves, so they carry the arrowheads');
+  const bottom = positions.get('svc:b12').y + 32;
+  assert.deepEqual(band.lines, [[{ x: 482, y: 52 }, { x: 512, y: 52 }], [{ x: 512, y: 52 }, { x: 512, y: bottom }]], 'a stem to the middle of the channel, then the trunk down to the last callee');
+  assert.equal(bandPath(band), `M482,52 L512,52 M512,52 L512,${bottom}`);
+  map.edges.forEach((e, i) => {
+    const curve = curves[i];
+    const y = positions.get(e.to).y + 32;
+    const own = curve.cubics.filter((c) => !c.shared);
+    assert.equal(own.length, 1, e.to + ' keeps one stretch of its own');
+    assert.deepEqual([own[0].p0, own[0].p3], [{ x: 512, y }, { x: 542, y }], e.to + ' leaves the trunk level');
+    assert.equal(curvePath(curve), `M512,${y} C527,${y} 527,${y} 542,${y}`, e.to + ' draws its own stretch alone');
+    assert.equal(endsShared(curve), false);
+    if (y !== 52) assert.deepEqual(curve.cubics[1], { p0: { x: 512, y: 52 }, c1: { x: 512, y: 52 }, c2: { x: 512, y }, p3: { x: 512, y }, shared: 'svc:a\u0000out' }, 'a straight run down the trunk');
+  });
+  assert.equal(curvePath(curves[0]).match(/M/g).length, 1, 'the first callee is level with the caller, so it has no trunk to run');
+  assert.deepEqual(sharedStretches(map.edges, curves, bundles), []);
+});
+
+test('a node calling FAN_BUNDLE_AT nodes in the next column keeps a plain curve to each', () => {
+  const map = fanMap(FAN_BUNDLE_AT);
+  const { curves, bundles } = routed(map);
+  assert.equal(bundles.size, 0);
+  for (const curve of curves) assert.equal(curve.cubics, undefined);
+});
+
+test('a node that more than FAN_BUNDLE_AT nodes of the column before call is reached by one band, which carries the arrowhead', () => {
+  const callers = Array.from({ length: FAN_BUNDLE_AT + 1 }, (_, i) => 'svc:c' + String(i).padStart(2, '0'));
+  const map = {
+    nodes: [...callers.map((id) => node(id, 'service', id.slice(4))), node('db:z', 'db', 'z')],
+    edges: callers.map((from) => ({ from, to: 'db:z' })),
+  };
+  const { curves, bundles, positions } = routed(map);
+  const band = bundles.get('db:z\u0000in');
+  assert.equal(band.kind, 'in');
+  assert.equal(band.arrow, true);
+  const top = 52, bottom = positions.get('svc:c12').y + 32;
+  assert.deepEqual(band.lines, [[{ x: 512, y: top }, { x: 512, y: bottom }], [{ x: 512, y: 52 }, { x: 542, y: 52 }]], 'the trunk, then the stem into the callee, last so the arrowhead is there');
+  map.edges.forEach((e, i) => {
+    const y = positions.get(e.from).y + 32;
+    assert.equal(curvePath(curves[i]), `M482,${y} C497,${y} 497,${y} 512,${y}`, e.from + ' runs level to the trunk');
+    assert.equal(endsShared(curves[i]), true, e.from + ' ends in the band');
+  });
+});
+
+test('an edge in a fan places its label on the stretch it draws itself, just above it', () => {
+  const map = fanMap(FAN_BUNDLE_AT + 1);
+  const { labels } = labelsOf(map);
+  for (const label of labels) {
+    const y = 20 + 96 * Number(label.key.slice(-2)) + 32;
+    assert.ok(label.x >= 512 && label.x <= 542, label.key + ' sits over its stub: ' + label.x);
+    assert.ok(Math.abs(label.y - (y - 10)) < 1e-9, label.key + ' sits just above it, as the stub is shorter than twice the label: ' + label.y);
+  }
+});
+
+test('a band is as wide as the count asks, within what a gap of the ordinary pitch holds', () => {
+  assert.deepEqual([13, 21, 60, 150].map(bandWidth), [7, 9, 12, 14]);
+  assert.ok(64 + 2 * 8 + bandWidth(1000) <= 96);
+});
+
+/**
+ * Thirty sources in the first column, each calling one target thirty columns away, through
+ * twenty-nine columns of three-node chains: their lines converge on the target, so more than
+ * GAP_BUNDLE_AT of them take the gap under the first row of the last columns, and fewer take
+ * the gaps of the columns before.
+ */
+function convergingMap() {
+  const sources = Array.from({ length: 30 }, (_, i) => 'svc:s' + String(i).padStart(2, '0'));
+  const chain = (row, column) => 'svc:m' + row + '-' + String(column).padStart(2, '0');
+  const nodes = [...sources.map((id) => node(id, 'service', id.slice(4))), node('svc:t', 'service', 't')];
+  const edges = sources.map((from) => ({ from, to: 'svc:t' }));
+  for (const row of [0, 1, 2]) {
+    for (let column = 2; column <= 31; column++) {
+      nodes.push(node(chain(row, column), 'service', chain(row, column).slice(4)));
+      if (column > 2) edges.push({ from: chain(row, column - 1), to: chain(row, column) });
+    }
+  }
+  edges.push({ from: chain(0, 31), to: 'svc:t' });   // the target is one column past the chains
+  return { nodes, edges };
+}
+
+/** The gaps the edges in lanes cross, by column and gap: their heights, and the band each shares. */
+function gapsOf({ curves, boxes }) {
+  const rowsIn = new Map();
+  for (const box of boxes) rowsIn.set(box.column, [...(rowsIn.get(box.column) || []), box.y].sort((a, b) => a - b));
+  const gaps = new Map();
+  for (const curve of curves) {
+    for (const cubic of curve.cubics || []) {
+      if (cubic.p0.y !== cubic.p3.y || Math.abs(Math.abs(cubic.p3.x - cubic.p0.x) - 216) > 1e-9) continue;
+      const column = Math.round((Math.min(cubic.p0.x, cubic.p3.x) + 8 - 22) / 260);
+      const rows = rowsIn.get(column);
+      const index = rows.findIndex((y) => y > cubic.p0.y);
+      if (index <= 0) continue;   // the open above or below the column
+      const key = column + ':' + index;
+      if (!gaps.has(key)) gaps.set(key, { top: rows[index - 1] + 64, bottom: rows[index], lanes: [] });
+      gaps.get(key).lanes.push({ y: cubic.p0.y, shared: cubic.shared });
+    }
+  }
+  return gaps;
+}
+
+test('more than GAP_BUNDLE_AT edges through one gap share it as one band at its middle, and fewer keep their lanes', () => {
+  const map = convergingMap();
+  const before = performance.now();
+  const result = routed(map);
+  assert.ok(performance.now() - before < 2000, 'the pass ends');
+  const { curves, boxes, bundles, positions } = result;
+  const gaps = gapsOf({ curves, boxes });
+  const banded = [...gaps].filter(([, gap]) => gap.lanes.length > GAP_BUNDLE_AT);
+  const laned = [...gaps].filter(([, gap]) => gap.lanes.length > 1 && gap.lanes.length <= GAP_BUNDLE_AT);
+  assert.ok(banded.length > 0, 'some gap has more than the threshold');
+  assert.ok(laned.length > 0, 'and some gap has lanes');
+  for (const [key, gap] of banded) {
+    const middle = (gap.top + gap.bottom) / 2;
+    assert.deepEqual(new Set(gap.lanes.map((l) => l.y)), new Set([middle]), key + ' is one band at the gap\'s middle');
+    assert.deepEqual(new Set(gap.lanes.map((l) => l.shared)), new Set([key]), key + ' is marked as that band');
+    assert.equal(bundles.get(key).members.length, gap.lanes.length, key + ' lists every edge in it');
+    assert.equal(bundles.get(key).kind, 'gap');
+    // The row holds the lanes of its other columns, and is never as tall as the band's count would ask.
+    const row = key.split(':')[1];
+    const need = Math.max(32, ...laned.filter(([other]) => other.endsWith(':' + row)).map(([, other]) => 8 * (other.lanes.length + 1)));
+    assert.ok(gap.bottom - gap.top >= need && gap.bottom - gap.top <= 8 * (GAP_BUNDLE_AT + 1), key + ' takes the gap its row has: ' + (gap.bottom - gap.top) + ' for ' + need);
+  }
+  for (const [key, gap] of laned) {
+    const ys = gap.lanes.map((l) => l.y).sort((a, b) => a - b);
+    assert.ok(gap.lanes.every((l) => !l.shared), key + ' is no band');
+    assert.ok(ys.every((y, i) => (i ? y - ys[i - 1] : y - gap.top) >= 8 - 1e-9) && gap.bottom - ys.at(-1) >= 8 - 1e-9, key + ' has a lane for each, 8 px apart: ' + ys.join(' '));
+  }
+  const rows = [...new Set([...positions.values()].map((p) => p.y))].sort((a, b) => a - b);
+  const pitches = rows.slice(1).map((y, i) => y - rows[i]);
+  assert.ok(Math.max(...pitches) <= 64 + 8 * (GAP_BUNDLE_AT + 1), 'no row is taller than the lanes it may hold: ' + pitches.join(' '));
+  assert.ok(pitches.filter((p) => p === 96).length >= 20, 'the rows no crowded gap touches keep the ordinary pitch');
+  assert.deepEqual(sharedStretches(map.edges, curves, bundles), []);
+  map.edges.forEach((e, i) => assert.deepEqual(nodesUnder(e, curves[i], boxes), [], e.from + ' to ' + e.to));
+});
+
+test('a path leaves out the stretch a band draws and starts again after it', () => {
+  const level = (x, y, width) => ({ p0: { x, y }, c1: { x: x + width / 2, y }, c2: { x: x + width / 2, y }, p3: { x: x + width, y } });
+  const chain = { p0: { x: 0, y: 10 }, p3: { x: 300, y: 10 }, cubics: [level(0, 10, 100), { ...level(100, 10, 100), shared: 'b' }, level(200, 10, 100)] };
+  assert.equal(curvePath(chain), 'M0,10 C50,10 50,10 100,10 M200,10 C250,10 250,10 300,10');
+  assert.equal(endsShared(chain), false);
+  assert.equal(endsShared({ ...chain, cubics: [chain.cubics[0], chain.cubics[1]] }), true);
+  assert.equal(curvePath(level(0, 5, 40)), 'M0,5 C20,5 20,5 40,5', 'a single cubic as before');
 });
 
 test('a taller layout lowers the fit no further than the legible scale', () => {

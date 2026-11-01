@@ -66,8 +66,8 @@ function rules() {
   return [...plain.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => [m[1].trim(), m[2]]);
 }
 
-/** What may fade, as it holds no text: an icon, a swatch, a dot, the logo, a map node's box, icon and histogram, an edge's curve. */
-const NO_TEXT = /(?:^|[\s>])(?:\.icon|i|\.dot|\.sev-dot|\.empty-hero|\.map-node-box|\.map-node-icon|\.map-hist|\.map-edge\.dim)$/;
+/** What may fade, as it holds no text: an icon, a swatch, a dot, the logo, a map node's box, icon and histogram, an edge's curve, a band. */
+const NO_TEXT = /(?:^|[\s>])(?:\.icon|i|\.dot|\.sev-dot|\.empty-hero|\.map-node-box|\.map-node-icon|\.map-hist|\.map-edge\.dim|\.map-band\.dim)$/;
 
 test('no text is dimmed with an opacity, which would take it under 4.5:1; only what holds no text fades', () => {
   const faded = [];

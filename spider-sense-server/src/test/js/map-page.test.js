@@ -293,6 +293,93 @@ test('Live keeps the layout and the size, and renumbers what it drew', async () 
   instance.destroy();
 });
 
+/**
+ * Clients call thirteen services, more than a fan holds apart, and every one of them calls the
+ * one database, which is a fan the other way; the first also calls a host of its own.
+ */
+function fanMap() {
+  const service = (name) => ({ ...MAP.nodes[1], id: 'svc:' + name, name });
+  const names = Array.from({ length: 13 }, (_, i) => 's' + String(i).padStart(2, '0'));
+  const call = (from, to, calls = 3, errors = 0) => ({ from, to, calls, errors, avgMs: 2, p95Ms: 4 });
+  return {
+    window: MAP.window,
+    nodes: [MAP.nodes[0], ...names.map(service),
+      { id: 'http:x', kind: 'http', name: 'x:443', calls: 3, errors: 0, avgMs: 2, p95Ms: 4 },
+      { id: 'db:z', kind: 'db', name: 'h2:~/db/z', calls: 39, errors: 0, avgMs: 2, p95Ms: 4 }],
+    edges: [...names.map((name, i) => call('user', 'svc:' + name, 100 + i, i === 1 ? 2 : 0)), call('svc:s00', 'http:x'), ...names.map((name) => call('svc:' + name, 'db:z'))],
+  };
+}
+
+const bandsOf = (root) => root.querySelectorAll('g.map-band');
+const bandOf = (root, id) => bandsOf(root).find((g) => g.getAttribute('data-band') === id);
+const edgeOf = (root, from, to) => root.querySelectorAll('g.map-edge').find((g) => g.getAttribute('data-from') === from && g.getAttribute('data-to') === to);
+
+test('a fan is drawn as one band that can be reached with the keyboard and tells what it bundles', async () => {
+  const { root, instance } = await open(fanMap());
+  assert.equal(bandsOf(root).length, 2);
+  const out = bandOf(root, 'user\u0000out');
+  assert.equal(out.getAttribute('tabindex'), '0');
+  assert.equal(out.getAttribute('role'), 'img');
+  const lines = out.getAttribute('aria-label').split('\n');
+  assert.equal(lines[0], '13 calls from Clients to the next column, as one band');
+  assert.equal(lines[1], 'Clients → s00: 100 calls');
+  assert.equal(lines[2], 'Clients → s01: 101 calls, 2 errors');
+  assert.equal(lines.at(-1), '… and 1 more');
+  assert.equal(lines.length, 14, 'twelve edges, then the rest counted');
+  assert.equal(out.querySelector('path').querySelector('title').textContent, out.getAttribute('aria-label'), 'the tooltip says the same');
+  const bottom = boxOf(nodeOf(root, 'svc:s12')).y + 32;
+  assert.equal(out.querySelector('path').getAttribute('d'), `M222,52 L252,52 M252,52 L252,${bottom}`, 'a stem to the channel, then the trunk');
+  assert.equal(out.querySelector('path').getAttribute('marker-end'), null, 'the edges carry their own arrowheads');
+  const path = edgeOf(root, 'user', 'svc:s05').querySelector('path');
+  const y = boxOf(nodeOf(root, 'svc:s05')).y + 32;
+  assert.equal(path.getAttribute('d'), `M252,${y} C267,${y} 267,${y} 282,${y}`, 'an edge draws its own stub from the trunk');
+  assert.equal(path.getAttribute('marker-end'), 'url(#map-arrow)');
+  const into = bandOf(root, 'db:z\u0000in');
+  assert.equal(into.getAttribute('aria-label').split('\n')[0], '13 calls into h2:~/db/z from the column before, as one band');
+  assert.equal(into.querySelector('path').getAttribute('marker-end'), 'url(#map-arrow)', 'the band ends on the database, so it carries the arrowhead');
+  assert.equal(edgeOf(root, 'svc:s05', 'db:z').querySelector('path').getAttribute('marker-end'), null);
+  instance.destroy();
+});
+
+test('hovering or focusing a band highlights its edges and their nodes and dims the rest', async () => {
+  const { root, instance } = await open(fanMap());
+  const out = bandOf(root, 'user\u0000out');
+  const dimmed = () => ({
+    nodes: root.querySelectorAll('g.map-node.dim').map((g) => g.getAttribute('data-id')),
+    edges: root.querySelectorAll('g.map-edge.dim').length,
+    bands: bandsOf(root).filter((g) => g.classList.contains('dim')).map((g) => g.getAttribute('data-band')).sort(),
+  });
+  assert.deepEqual(dimmed(), { nodes: [], edges: 0, bands: [] });
+  out.dispatch('mouseenter');
+  assert.deepEqual(dimmed(), { nodes: ['http:x', 'db:z'], edges: 14, bands: ['db:z\u0000in'] }, 'all but the fan and its nodes');
+  out.dispatch('mouseleave');
+  assert.deepEqual(dimmed(), { nodes: [], edges: 0, bands: [] });
+  out.dispatch('focus');
+  assert.deepEqual(dimmed().nodes, ['http:x', 'db:z'], 'the keyboard reaches the same highlight');
+  out.dispatch('blur');
+  assert.deepEqual(dimmed(), { nodes: [], edges: 0, bands: [] });
+  nodeOf(root, 'http:x').dispatch('mouseenter');
+  assert.deepEqual(dimmed().bands, ['db:z\u0000in', 'user\u0000out'], 'a band dims when every edge in it does');
+  nodeOf(root, 'http:x').dispatch('mouseleave');
+  edgeOf(root, 'user', 'svc:s05').dispatch('mouseenter');
+  assert.deepEqual(dimmed().bands, ['db:z\u0000in'], 'an edge keeps the band it runs in');
+  instance.destroy();
+});
+
+test('Live keeps a band where it is and renumbers what it says', async () => {
+  const map = fanMap();
+  const { root, instance } = await open(map);
+  const out = bandOf(root, 'user\u0000out');
+  const d = out.querySelector('path').getAttribute('d');
+  answer = { ...map, edges: map.edges.map((e) => ({ ...e, calls: e.calls + 7 })) };
+  await instance.refresh();
+  await settle();
+  assert.equal(bandOf(root, 'user\u0000out'), out, 'the same band');
+  assert.equal(out.querySelector('path').getAttribute('d'), d);
+  assert.equal(out.getAttribute('aria-label').split('\n')[1], 'Clients → s00: 107 calls');
+  instance.destroy();
+});
+
 test('with nothing drawn the toggle is gone and a resize leaves the page alone', async () => {
   const { root, instance } = await open({ window: MAP.window, nodes: MAP.nodes, edges: [] });
   assert.equal(svgOf(root), null);

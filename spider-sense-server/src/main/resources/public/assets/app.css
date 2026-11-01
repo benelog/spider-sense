@@ -729,11 +729,17 @@ a.hist-link:hover .hist-label { color: var(--text); }
 .map-edge-halo { fill: var(--bg-panel); stroke: none; }
 .map-edge-label-g { pointer-events: none; }
 
+/* a band draws the stretch its edges share; its stroke is in the attribute, wider with the count */
+.map-band-path { fill: none; stroke: var(--silk); stroke-opacity: 0.6; stroke-linecap: round; }
+.map-band:hover .map-band-path { stroke-opacity: 1; }
+.map-band:focus-visible { outline: none; }
+.map-band:focus-visible .map-band-path { stroke: var(--accent); stroke-opacity: 1; }
+
 /* What a highlight leaves out fades to 22%, all but its text, which turns muted and so keeps 4.5:1. */
-.map-edge.dim, .map-node.dim .map-node-box, .map-node.dim .map-node-icon, .map-node.dim .map-hist { opacity: 0.22; }
+.map-edge.dim, .map-band.dim, .map-node.dim .map-node-box, .map-node.dim .map-node-icon, .map-node.dim .map-hist { opacity: 0.22; }
 .map-node.dim .map-node-name, .map-edge-label-g.dim .map-edge-err { fill: var(--text-muted); }
-.map-nodes .map-node > *, .map-edges .map-edge, .map-labels .map-edge-label-g tspan { transition: opacity 120ms ease, fill 120ms ease; }
-@media (prefers-reduced-motion: reduce) { .map-nodes .map-node > *, .map-edges .map-edge, .map-labels .map-edge-label-g tspan { transition: none; } }
+.map-nodes .map-node > *, .map-edges .map-edge, .map-bands .map-band, .map-labels .map-edge-label-g tspan { transition: opacity 120ms ease, fill 120ms ease; }
+@media (prefers-reduced-motion: reduce) { .map-nodes .map-node > *, .map-edges .map-edge, .map-bands .map-band, .map-labels .map-edge-label-g tspan { transition: none; } }
 
 /* ---------- waterfall ---------- */
 
