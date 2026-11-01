@@ -49,7 +49,7 @@ async function visit(name, params = {}, service = '') {
   const root = document.createElement('main');
   document.body.replaceChildren(root);
   const instance = page.render(root, pageContext(params)) || {};
-  await until(() => !root.querySelector('.loading'), name + ' to load');
+  await until(() => !root.querySelector('.loading, .finding-skeleton'), name + ' to load');
   await settle();
   assert.deepEqual(root.querySelectorAll('.error-box').map((b) => b.textContent), [], name + ' shows an error box');
   return { root, instance };
@@ -681,27 +681,134 @@ test('the Overview asks for the service the top bar names (api.adoc#overview)', 
   }
 });
 
-test('the Overview paints before its findings answer, and they fill their panel when they come (pages.adoc#overview)', async () => {
+/** Runs `body` with /api/findings held until the `release` it is handed is called, once per `hold`. */
+async function withFindingsHeld(body) {
   const real = globalThis.fetch;
-  let release;
-  const held = new Promise((r) => { release = r; });
+  let open = Promise.resolve();
+  let release = () => {};
+  const hold = () => { open = new Promise((r) => { release = r; }); };
   globalThis.fetch = async (url, init) => {
-    if (String(url).startsWith('/api/findings?')) await held;
+    if (String(url).startsWith('/api/findings?')) await open;
     return real(url, init);
   };
   try {
-    api.state.service = '';
-    const page = await import(JS + 'pages/overview.js');
-    const root = document.createElement('main');
-    document.body.replaceChildren(root);
-    const instance = page.render(root, pageContext({}));
-    await until(() => root.querySelectorAll('.stat').length === 7, 'the stat tiles');
-    assert.equal(root.querySelectorAll('.findings .loading').length, 1, 'the findings panel waits with its own spinner');
+    hold();
+    await body({ release: () => release(), hold });
+  } finally {
     release();
-    await until(() => !root.querySelector('.loading'), 'the findings');
+    globalThis.fetch = real;
+  }
+}
+
+/** The Overview rendered with its first paint done and its findings left to the caller. */
+async function overviewPainted() {
+  api.state.service = '';
+  const page = await import(JS + 'pages/overview.js');
+  const root = document.createElement('main');
+  document.body.replaceChildren(root);
+  const instance = page.render(root, pageContext({}));
+  await until(() => root.querySelectorAll('.stat').length === 7, 'the stat tiles');
+  return { root, instance };
+}
+
+test('the Overview paints before its findings answer, and they fill their panel when they come (pages.adoc#overview)', async () => {
+  await withFindingsHeld(async ({ release }) => {
+    const { root, instance } = await overviewPainted();
+    const titles = root.querySelectorAll('.panel').map((p) => p.querySelector('.panel-title').textContent);
+    assert.deepEqual(titles.slice(0, 2), ['Findings', 'Throughput and latency'], 'the panel keeps its place above the chart');
+    assert.equal(root.querySelectorAll('.findings .finding-skeleton').length, 5, 'five rows hold the panel\'s place');
+    release();
+    await until(() => !root.querySelector('.finding-skeleton'), 'the findings');
+    assert.ok(root.querySelectorAll('.findings .finding').length > 0);
+    instance.destroy();
+  });
+});
+
+test('a refresh leaves the findings in place until the new answer, with no skeleton (pages.adoc#overview)', async () => {
+  await withFindingsHeld(async ({ release, hold }) => {
+    const { root, instance } = await overviewPainted();
+    release();
+    await until(() => root.querySelector('.finding'), 'the findings');
+    const rows = root.querySelectorAll('.finding').length;
+    hold();
+    instance.refresh();
+    await settle();
+    assert.equal(root.querySelectorAll('.finding').length, rows);
+    assert.equal(root.querySelector('.finding-skeleton'), null);
+    instance.destroy();
+  });
+});
+
+test('with Live on the findings panel keeps its height across a refresh, and a new window lets it go (pages.adoc#overview)', async () => {
+  const body = (root) => root.querySelector('.findings');
+  await withAnswer('/api/findings', () => ({ findings: [] }), async () => {
+    const { root, instance } = await visit('overview');
+    try {
+      instance.refresh();
+      assert.equal(body(root).style.minHeight, '', 'with Live off the panel takes each answer\'s height');
+      api.state.live = true;
+      instance.refresh();
+      assert.equal(body(root).style.minHeight, '300px', 'the height it had, which browser-env gives every node');
+      api.state.range = '1h';
+      instance.refresh();
+      assert.equal(body(root).style.minHeight, '', 'another window is another answer');
+    } finally {
+      api.state.live = false;
+      api.state.range = '15m';
+      instance.destroy();
+    }
+  });
+});
+
+test('the findings panel reserves the height of its last answer at this width, and five rows without one (pages.adoc#overview)', async () => {
+  const stored = new Map();
+  const storage = globalThis.localStorage;
+  globalThis.localStorage = { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => stored.set(k, v) };
+  globalThis.innerWidth = 1440;
+  try {
+    const first = await visit('overview');
+    first.instance.destroy();
+    assert.deepEqual([...stored.values()].map((v) => JSON.parse(v)), [{ width: 1440, height: 300 }]);
+    await withFindingsHeld(async ({ release }) => {
+      const { root, instance } = await overviewPainted();
+      const body = root.querySelector('.findings');
+      assert.equal(body.style.height, '300px', 'the skeleton is clipped to the last answer\'s height');
+      release();
+      await until(() => !root.querySelector('.finding-skeleton'), 'the findings');
+      assert.equal(body.style.height, '', 'and the answer takes its own');
+      instance.destroy();
+    });
+    globalThis.innerWidth = 360;
+    await withFindingsHeld(async () => {
+      const { root, instance } = await overviewPainted();
+      assert.equal(root.querySelector('.findings').style.height, undefined, 'a height of another width says nothing');
+      instance.destroy();
+    });
+  } finally {
+    globalThis.localStorage = storage;
+    delete globalThis.innerWidth;
+  }
+});
+
+test('a findings failure takes the reserved height off, so the error box is not clipped (pages.adoc#overview)', async () => {
+  const stored = new Map([['spidersense.overview.findingsHeight', JSON.stringify({ width: 1440, height: 20 })]]);
+  const storage = globalThis.localStorage;
+  const real = globalThis.fetch;
+  globalThis.localStorage = { getItem: (k) => stored.get(k) ?? null, setItem: () => {} };
+  globalThis.innerWidth = 1440;
+  globalThis.fetch = async (url, init) => {
+    if (String(url).startsWith('/api/findings?')) return new Response('{"error":"no"}', { status: 500 });
+    return real(url, init);
+  };
+  try {
+    const { root, instance } = await overviewPainted();
+    await until(() => root.querySelector('.findings .error-box'), 'the error box');
+    assert.equal(root.querySelector('.findings').style.height, '');
     instance.destroy();
   } finally {
     globalThis.fetch = real;
+    globalThis.localStorage = storage;
+    delete globalThis.innerWidth;
   }
 });
 

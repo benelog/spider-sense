@@ -2,7 +2,7 @@
 
 import * as api from '../api.js';
 import * as router from '../router.js';
-import { h, fill, icon, panel, chip, serviceChip, serviceVar, renderList, emptyState, snippetBlocks, placeholder, seedServices, spinner } from '../ui.js';
+import { h, fill, icon, panel, chip, serviceChip, serviceVar, renderList, emptyState, snippetBlocks, placeholder, seedServices } from '../ui.js';
 import { pageLoader, skeleton } from '../page.js';
 import { chartBox, sparkline } from '../charts.js';
 import { histogramBars, bucketFilter, apdexCell, ERROR_RATE_BAD } from '../buckets.js';
@@ -13,9 +13,37 @@ import { dur, rate, pct, rel, bothTimes, ifRequests } from '../format.js';
 const TINGLE_ICON = { 'slow-request': 'turtle', 'slow-query': 'database', error: 'bolt' };
 const TINGLE_LABEL = { 'slow-request': 'Slow request', 'slow-query': 'Slow query', error: 'Error' };
 
+const FINDINGS_ROWS = 5;
+const FINDINGS_HEIGHT_KEY = 'spidersense.overview.findingsHeight';
+
+/** The height of the Findings panel's last answer at this width of the window, or null. */
+function rememberedFindingsHeight() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(FINDINGS_HEIGHT_KEY));
+    return saved && saved.width === innerWidth ? saved.height : null;
+  } catch (e) { return null; }
+}
+
+function rememberFindingsHeight(height) {
+  try {
+    localStorage.setItem(FINDINGS_HEIGHT_KEY, JSON.stringify({ width: innerWidth, height }));
+  } catch (e) { /* the next load reserves five rows */ }
+}
+
+/** What holds the Findings panel's place until they answer (pages.adoc#overview). */
+function findingsSkeleton() {
+  return [
+    h('span.sr-only', 'Loading'),
+    Array.from({ length: FINDINGS_ROWS }, () => h('div.finding-skeleton', { 'aria-hidden': 'true' },
+      h('span.sk-dot'), h('div.f-main', h('span.sk-line'), h('span.sk-line'), h('span.sk-line')))),
+  ];
+}
+
 export function render(root, ctx) {
   let tingles = [];
   let lastSeries = {};
+  let findingsAnswered = false;
+  let findingsScope = '';
 
   const statsRow = h('div.stat-row', h('div.stat', h('div.stat-caption', 'Loading')));
   const modeSwitch = chartModeSwitch('requests', () => paintChart(lastSeries));
@@ -24,7 +52,9 @@ export function render(root, ctx) {
   const summaryPanel = panel({ title: 'Response summary' }, summaryBody);
   const chartRow = h('div.grid-2-1', chart.node, summaryPanel);
   // The findings answer on their own time, often after the rest (pages.adoc#overview).
-  const findingsBody = h('div.findings', spinner());
+  const findingsBody = h('div.findings', findingsSkeleton());
+  const reservedHeight = rememberedFindingsHeight();
+  if (reservedHeight) Object.assign(findingsBody.style, { height: reservedHeight + 'px', overflow: 'hidden' });
   const findingsPanel = panel({
     title: 'Findings',
     actions: h('a.link-btn', router.link('/findings'), 'All findings'),
@@ -50,6 +80,8 @@ export function render(root, ctx) {
 
   /** The top five findings, each a row that goes where the finding points (pages.adoc#overview). */
   function paintFindings(list) {
+    findingsAnswered = true;
+    releaseFindingsHeight();
     renderList(findingsBody, list, {
       key: (f) => f.id,
       create: (f) => findingRow(f),
@@ -58,6 +90,32 @@ export function render(root, ctx) {
     if (!list.length) {
       fill(findingsBody, placeholder('Nothing worth fixing in this window.'));
     }
+    noteFindingsHeight();
+  }
+
+  /** Takes off the height reserved for the first answer, which the skeleton was clipped to. */
+  function releaseFindingsHeight() {
+    Object.assign(findingsBody.style, { height: '', overflow: '' });
+  }
+
+  /** Remembers the height the answer takes by itself, without what a Live refresh holds. */
+  function noteFindingsHeight() {
+    const held = findingsBody.style.minHeight;
+    findingsBody.style.minHeight = '';
+    const { height } = findingsBody.getBoundingClientRect();
+    findingsBody.style.minHeight = held;
+    if (height) rememberFindingsHeight(height);
+  }
+
+  /**
+   * With Live on the panel keeps the height it has, so a tick that brings fewer rows or an error
+   * moves nothing under the pointer; a window the viewer changed lets it go (pages.adoc#overview).
+   */
+  function holdFindingsHeight() {
+    const scope = api.state.service + '\0' + api.state.range;
+    const held = findingsAnswered && api.state.live && scope === findingsScope ? findingsBody.getBoundingClientRect().height : 0;
+    findingsBody.style.minHeight = held ? held + 'px' : '';
+    findingsScope = scope;
   }
 
   function findingRow(f) {
@@ -185,8 +243,9 @@ export function render(root, ctx) {
     fetch: () => api.findings({ limit: 5, hideAcked: true }),
     paint: (found) => paintFindings(found.findings || []),
     body: findingsBody,
+    onError: releaseFindingsHeight,
   });
-  const load = () => { loader.load(); findingsLoader.load(); };
+  const load = () => { holdFindingsHeight(); loader.load(); findingsLoader.load(); };
 
   load();
 

@@ -34,7 +34,11 @@ A row click goes where the finding points:
 * the first evidence trace when there is nothing else.
 --
 +
-The panel loads on its own, with its own spinner: the rest of the page paints as soon as `/api/overview` answers, and the findings, which can take longer over a long window, fill the panel when they come.
+The panel loads on its own: the rest of the page paints as soon as `/api/overview` answers, and the findings, which can take longer over a long window, fill the panel when they come.
+Until they come the panel holds its place in the page, so the chart and everything under it stay where they are.
+It shows a skeleton of five rows, each as tall as a row with a code frame, clipped to the height the panel's last answer took at this width of the window, which `localStorage` remembers, when there is one.
+An answer shorter than the place held shrinks the panel once and moves the page up, never down.
+With Live on the panel keeps the height it has across a refresh, so a tick that brings fewer rows moves nothing; a change of the top bar's service or range, or a reload, lets it take the answer's height again.
 A failure of theirs puts the error box and its *Try again* in the panel, and leaves the rest of the page as it is.
 The panel head links to *All findings* (`#/findings`).
 Because the panel asks with `hideAcked=true`, acknowledged findings, and resolved ones that have not come back, are left out, so the five are always ones nobody has dismissed, and regressions come first.
