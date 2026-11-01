@@ -459,8 +459,11 @@ class ApiTest {
             JsonObject detail = json(client.get("/api/errors/" + error.getString("errorId") + windowQuery()));
             assertThat(detail.getObject("error").getString("target")).isEqualTo("GET localhost:8081/api/flaky");
             assertThat(detail.getArray("chain")).isEmpty();
-            String text = client.get("/api/errors" + windowQuery() + "&format=text").body();
-            assertThat(text).as("the text rendering names no target of its own").doesNotContain("localhost:8081");
+            assertThat(client.get("/api/errors" + windowQuery() + "&format=text").body())
+                    .as("the table an agent reads tells this 500 from any other")
+                    .contains("| 500 | — | GET localhost:8081/api/flaky | 1 |");
+            assertThat(client.get("/api/errors/" + error.getString("errorId") + windowQuery() + "&format=text").body())
+                    .contains("| 500 | — | GET localhost:8081/api/flaky | 1 |");
         });
     }
 

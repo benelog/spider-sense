@@ -99,6 +99,31 @@ class TextTest {
                 .contains("GET /a\\|b ×3");
     }
 
+    /**
+     * A failed call has a status for its type and no message, so only its target tells one
+     * {@code 500} from another. A group that is no failed call has no target, and shows the dash
+     * every empty cell does.
+     */
+    @Test
+    void anErrorTableNamesTheTargetOfAFailedCall() {
+        Stats.ErrorGroup failedCall = new Stats.ErrorGroup("abcdefabcdef", "load-gen", "500", null, 25,
+                1_000_000L, 1_050_000L, List.of(new Stats.EndpointCount("GET", 25)), null,
+                new Stats.ErrorCall("GET localhost:8081/api/flaky", "GET"));
+        Stats.ErrorGroup exception = new Stats.ErrorGroup("fedcbafedcba", "orders", "java.lang.IllegalStateException",
+                "Payment gateway timeout", 1, 1_000_000L, 1_050_000L, List.of(), null, null);
+
+        String list = Text.errors(WINDOW, null, List.of(failedCall, exception), 3, false, new CodeFrames(null),
+                "http://localhost:4000");
+        String one = Text.error(WINDOW, null, failedCall, 3, false, new CodeFrames(null));
+
+        assertTablesHoldTheirShape(list);
+        assertThat(rows(list).get(0))
+                .isEqualTo("| id | service | type | message | target | count | first | last | endpoints |");
+        assertThat(rows(list).get(2)).contains("| 500 | — | GET localhost:8081/api/flaky | 25 |");
+        assertThat(rows(list).get(3)).contains("| Payment gateway timeout | — | 1 |");
+        assertThat(rows(one).get(2)).contains("| 500 | — | GET localhost:8081/api/flaky | 25 |");
+    }
+
     /** A finding's why and its numbers are one line each, whatever the message carried. */
     @Test
     void aFindingsWhyAndNumbersStayOnTheirLines() {

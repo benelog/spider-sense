@@ -373,15 +373,16 @@ $ java -jar spider-sense.jar queries --since=before --limit=5
 $ java -jar spider-sense.jar errors --since=before
 # errors  2026-09-17T08:19:28.122+09:00 → 08:19:35  (7s, all services, 21 requests)
 
-| id | service | type | message | count | first | last | endpoints |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| 458522ccda9f | spring-orders | java.lang.IllegalStateException | Payment gateway timeout | 1 | 08:19:28.962 | 08:19:28.962 | GET /api/flaky ×1 |
+| id | service | type | message | target | count | first | last | endpoints |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 458522ccda9f | spring-orders | java.lang.IllegalStateException | Payment gateway timeout | — | 1 | 08:19:28.962 | 08:19:28.962 | GET /api/flaky ×1 |
 
 458522ccda9f — trace 5e6769395a77c8f192949af91cbdedf2
    orders.web.MiscController.flaky(MiscController.java:24)
 ```
 
 Each group whose sample stack trace has application frames gets a block naming one trace and those frames.
+`target` is the outbound HTTP call the group's occurrences mostly are, which is what says what failed when its `type` is a status and it has no `message`, and `—` for any other group.
 
 ### `logs`
 

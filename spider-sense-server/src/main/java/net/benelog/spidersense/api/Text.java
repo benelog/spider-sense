@@ -109,6 +109,7 @@ final class Text {
             new Column<>("service", Stats.ErrorGroup::service),
             new Column<>("type", group -> orDash(group.type())),
             new Column<>("message", group -> orDash(group.message())),
+            new Column<>("target", group -> orDash(group.target())),
             new Column<>("count", group -> Numbers.count(group.count())),
             new Column<>("first", group -> clockMillis(group.firstSeen())),
             new Column<>("last", group -> clockMillis(group.lastSeen())),
