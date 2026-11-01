@@ -240,6 +240,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 #content { flex: 1; min-width: 0; margin-left: var(--side); display: flex; flex-direction: column; }
 /* the drawer sits beside the content on a wide screen, over it on a narrow one */
 @media (min-width: 1100px) { body.drawer-open #content { margin-right: 420px; } }
+/* Beside it the top bar is as narrow as a small window's, and sheds what a small window does. */
+@media (min-width: 1100px) and (max-width: 1460px) { body.drawer-open .rate-readout, body.drawer-open .top-tools .field:has(#editor-select) { display: none; } }
 
 #topbar {
   position: sticky; top: 0; z-index: 20;
@@ -250,8 +252,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--line);
 }
-#page-title { font-size: 16px; font-weight: 600; letter-spacing: -0.005em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.top-tools { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+/* The title takes what the tools leave; the selects give way before anything leaves the bar. */
+#page-title { flex: 1 1 0; font-size: 16px; font-weight: 600; letter-spacing: -0.005em; min-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top-tools { margin-left: auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.top-tools > * { flex: none; }
+.top-tools > .field { flex: 0 1 auto; min-width: 56px; max-width: 200px; }
+.top-tools > .field select { width: 100%; text-overflow: ellipsis; field-sizing: content; }
 
 .rate-readout {
   font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);
@@ -282,6 +288,18 @@ input::placeholder { color: var(--text-muted); opacity: 1; }
 .btn-primary:hover { filter: brightness(1.06); }
 .btn-ghost { background: none; }
 .btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-text); background: var(--accent-soft); }
+/* The flag alone until there is room for its word, as Live's on a phone. */
+.btn-mark { padding: 5px; color: var(--text-muted); }
+.btn-mark:hover { color: var(--text); }
+.btn-mark span { display: none; }
+@media (min-width: 1100px) {
+  .btn-mark { padding: 5px 10px; color: inherit; }
+  .btn-mark span { display: inline; }
+}
+@media (min-width: 1100px) and (max-width: 1240px) {
+  body.drawer-open .btn-mark { padding: 5px; }
+  body.drawer-open .btn-mark span { display: none; }
+}
 .btn-live .icon { color: var(--text-muted); }
 .btn-live[aria-pressed="true"] .icon { color: var(--accent-text); animation: live-blink 2s ease-in-out infinite; }
 @keyframes live-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
@@ -993,14 +1011,8 @@ kbd {
   .menu-btn { display: inline-flex; }
   /* What starts at the left edge clears the menu button; the editor choice is for a desk, not a phone. */
   #topbar, .snapshot-note { padding-left: 52px; }
-  .top-tools { min-width: 0; }
   .top-tools .field:has(#editor-select) { display: none; }
-  /* The selects give way before the page does: they shrink, the buttons keep their size. */
-  .top-tools > * { flex: none; }
-  .top-tools > .field { flex: 0 1 auto; min-width: 56px; }
-  .top-tools > .field select { width: 100%; }
-  #page-title { flex: 0 1 auto; min-width: 48px; }
-  #page-title { font-size: 14px; }
+  #page-title { min-width: 48px; font-size: 14px; }
   #main { padding: 12px; }
   .hist { padding: 10px; gap: 5px; }
   .hist-label { font-size: 9.5px; }

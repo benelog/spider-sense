@@ -121,7 +121,7 @@ An empty state explains how to send data, with the OTLP endpoint from `/api/stat
 
 ----
 ┌──────────────┬──────────────────────────────────────────────────────────────┐
-│ ◉ Spider     │  ‹page title›     [⚑ Mark] [Service ▾] [Last 15 min ▾] [● Live] │
+│ ◉ Spider     │  ‹page title› [⚑ Mark] [Service ▾] [Last 15 min ▾] [● Live] [☀] │
 │   Sense      ├──────────────────────────────────────────────────────────────┤
 │              │                                                              │
 │ Overview     │                                                              │
@@ -160,10 +160,14 @@ The line stays for a minute after the last increase, so a load test reads as par
 [#top-bar]
 == The top bar
 
-The top bar carries the page title on the left, and on the right the Mark button, the service filter, the time range, the editor setting, and the Live toggle.
+The top bar carries the page title on the left, and on the right the Mark button, the service filter, the time range, the editor setting, the Live toggle, and the theme toggle.
+The title takes what the controls leave and cuts the rest with an ellipsis.
+A select holds at most 200 px and cuts a long service or mark name the same way, and the selects narrow before anything leaves the bar.
+An open drawer leaves the bar as little as a small window does, so beside one, up to 1460 px wide, the top bar drops the readout and the editor select, as below 720 px.
 
 Mark::
-Opens a small dialog with a name, an optional note, and OK.
+The button shows the word `Mark` beside its flag from 1100 px up, as Live shows its word, and the flag alone below that or up to 1240 px beside a drawer.
+It opens a small dialog with a name, an optional note, and OK.
 The name matches `[A-Za-z0-9._-]{1,64}`: letters, digits, dots, underscores and hyphens, up to 64 characters.
 It is prefilled with `before` when no mark in the window is named `before`, and with `after` otherwise.
 When the service filter names one service, the mark records that service as its `service`.

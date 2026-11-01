@@ -639,6 +639,14 @@ test('a recording has no Live: L does nothing, live= leaves the hash, and the ke
   stored.clear();
 });
 
+test('the Mark button carries its word, which the stylesheet shows from 1100 px up (ui.adoc#top-bar)', () => {
+  const mark = document.getElementById('mark-btn');
+  assert.equal(mark.textContent.trim(), 'Mark');
+  assert.equal(mark.getAttribute('aria-label'), 'Mark this moment');
+  const css = readFileSync(new URL('../../main/resources/public/assets/app.css', import.meta.url), 'utf8');
+  assert.match(css, /\.btn-mark span \{ display: none; \}\n@media \(min-width: 1100px\) \{[^}]*\}\n  \.btn-mark span \{ display: inline; \}/);
+});
+
 test('everything the UI serves but uPlot, the mock under dev/ included, is under 600 KB uncompressed (ui.adoc#size)', () => {
   const PUBLIC = new URL('../../main/resources/public/', import.meta.url);
   const bytes = readdirSync(PUBLIC, { recursive: true })
