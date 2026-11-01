@@ -400,6 +400,11 @@ function refocus(root, { path, tag }) {
   if (n && n.tagName === tag && typeof n.focus === 'function') n.focus({ preventScroll: true });
 }
 
+/** How far down the window the sticky top bar covers the page. */
+export function topBarHeight() {
+  return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top')) || 0;
+}
+
 // --- tables -------------------------------------------------------------
 
 /**

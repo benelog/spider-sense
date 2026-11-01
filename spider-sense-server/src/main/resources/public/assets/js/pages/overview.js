@@ -2,7 +2,7 @@
 
 import * as api from '../api.js';
 import * as router from '../router.js';
-import { h, fill, icon, panel, chip, serviceChip, serviceVar, renderList, emptyState, snippetBlocks, placeholder, seedServices } from '../ui.js';
+import { h, fill, icon, panel, chip, serviceChip, serviceVar, renderList, emptyState, snippetBlocks, placeholder, seedServices, topBarHeight } from '../ui.js';
 import { pageLoader, skeleton } from '../page.js';
 import { chartBox, sparkline } from '../charts.js';
 import { histogramBars, bucketFilter, apdexCell, ERROR_RATE_BAD } from '../buckets.js';
@@ -120,6 +120,7 @@ export function render(root, ctx) {
 
   /** The top five findings, each a row that goes where the finding points (pages.adoc#overview). */
   function paintFindings(list) {
+    const place = placeUnderFindings();
     findingsAnswered = true;
     releaseFindingsHeight();
     renderList(findingsBody, list, {
@@ -131,6 +132,24 @@ export function render(root, ctx) {
       fill(findingsBody, placeholder('Nothing worth fixing in this window.'));
     }
     noteFindingsHeight();
+    keepPlaceUnderFindings(place);
+  }
+
+  /** Where what follows the panel stands on screen, for a reader past the panel as a Live answer comes; else null. */
+  function placeUnderFindings() {
+    const past = findingsBody.style.minHeight && findingsBody.getBoundingClientRect().bottom <= topBarHeight();
+    return past ? chartRow.getBoundingClientRect().top : null;
+  }
+
+  /**
+   * Scrolls by as much as what follows the panel has moved on screen, so a taller answer leaves
+   * what is being read where it was (pages.adoc#overview). A browser that anchors the scroll by
+   * itself has either moved it back by now, and this leaves it alone, or gives way to this scroll.
+   */
+  function keepPlaceUnderFindings(top) {
+    if (top === null) return;
+    const moved = chartRow.getBoundingClientRect().top - top;
+    if (Math.abs(moved) >= 1) scrollBy(0, moved);
   }
 
   /** Takes off the height reserved for the first answer, which the skeleton was clipped to. */

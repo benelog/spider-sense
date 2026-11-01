@@ -1017,6 +1017,43 @@ test('with Live on the findings panel keeps its height across a refresh, and a n
   });
 });
 
+test('a Live answer that grows the findings panel leaves what a reader past it is reading in place (pages.adoc#overview)', async () => {
+  const scrolled = [];
+  globalThis.scrollBy = (x, y) => scrolled.push([x, y]);
+  const style = globalThis.getComputedStyle;
+  globalThis.getComputedStyle = () => ({ ...style(), getPropertyValue: (name) => (name === '--top' ? '52px' : '') });
+  const { root, instance } = await visit('overview');
+  const findings = root.querySelector('.findings');
+  const under = root.querySelector('.grid-2-1');
+  /** A refresh that finds the panel's bottom edge at `bottom`, and moves what follows it by `moved`. */
+  const tick = async ({ bottom, moved = 100 }) => {
+    const tops = [-40, -40 + moved];
+    findings.getBoundingClientRect = () => ({ height: 300, bottom });
+    under.getBoundingClientRect = () => ({ top: tops.length > 1 ? tops.shift() : tops[0] });
+    scrolled.length = 0;
+    instance.refresh();
+    await settle(60);
+    return scrolled.slice();
+  };
+  try {
+    assert.deepEqual(await tick({ bottom: -100 }), [], 'with Live off nothing refreshes by itself');
+    api.state.live = true;
+    assert.deepEqual(await tick({ bottom: -100 }), [[0, 100]], 'the same amount, for a browser that left it to the page');
+    assert.deepEqual(await tick({ bottom: 30 }), [[0, 100]], 'a panel under the top bar is out of sight too');
+    assert.deepEqual(await tick({ bottom: -100, moved: 0 }), [], 'the browser\'s scroll anchoring has done it, and it is not done twice');
+    assert.deepEqual(await tick({ bottom: -100, moved: 0.3 }), [], 'to the pixel it scrolls by');
+    assert.deepEqual(await tick({ bottom: 53 }), [], 'a reader who still sees the panel is not moved');
+    api.state.range = '1h';
+    assert.deepEqual(await tick({ bottom: -100 }), [], 'another window is not a Live refresh');
+  } finally {
+    api.state.live = false;
+    api.state.range = '15m';
+    instance.destroy();
+    delete globalThis.scrollBy;
+    globalThis.getComputedStyle = style;
+  }
+});
+
 test('the findings panel reserves the height of its last answer at this width, and five rows without one (pages.adoc#overview)', async () => {
   const stored = new Map();
   const storage = globalThis.localStorage;
