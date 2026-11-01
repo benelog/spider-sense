@@ -192,6 +192,16 @@ The server's `stats` event (xref:api.adoc#events[Events]) drives a "spans/s" rea
 Every `tingle` event increments the badge on the sidebar's `tingles` entry.
 It is prepended to the Overview feed without a refetch, unless the top bar names another service.
 
+[#time-series-charts]
+== Time-series charts
+
+Every time-series chart takes the top bar's window as its x-axis, however little of it the data covers, so an instant falls at the same place on every chart of a page.
+A bucket is aligned to the epoch, so the first one starts at or before the window, and the axis reaches back to it.
+A chart with no point yet still draws the axis.
+A sampled series, such as the heap of a process that started five minutes ago, leaves the part of the window before its first point empty.
+The tooltip reads the nearest point within one step of the series, or 16 px at the least.
+Over an empty stretch it stays hidden.
+
 [#marks-on-charts]
 == Marks on charts
 

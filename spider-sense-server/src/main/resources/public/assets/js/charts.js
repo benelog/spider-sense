@@ -2,7 +2,7 @@
 // every chart rebuilds itself when the theme changes or its container resizes.
 
 import * as fmt from './format.js';
-import { state } from './api.js';
+import { state, windowFor } from './api.js';
 import { panel, readSeriesColors, serviceColor, svgElement } from './ui.js';
 
 const uPlot = globalThis.uPlot;
@@ -385,22 +385,42 @@ export function stackColumns(specSeries) {
 }
 
 /**
+ * The window a chart of `t` runs over: the top bar's, reaching back to the first of `t`, since a
+ * bucket is aligned to the epoch and the first one starts at or before the window, and uPlot
+ * leaves out a point left of its axis (ui.adoc#time-series-charts).
+ */
+export function chartWindow(t = []) {
+  const win = windowFor();
+  return t.length && t[0] < win.from ? { ...win, from: t[0] } : win;
+}
+
+/** The pointer reads a point this many CSS pixels away at the least, however close its points lie. */
+const MIN_HOVER_REACH_PX = 16;
+
+/**
  * A time series.
  * spec = {
- *   height, t: [msEpoch], short,
+ *   height, t: [msEpoch], short, window: { from, to },
  *   series: [{ label, values, color, type: 'bar'|'line'|'area', scale: 'y'|'ms'|'pct', width, fill, dash, stack, tipValues }],
  *   axes: [{ scale, side, label, values }],
  *   legend: true
  * }
  * The tooltip gives a series' `values`, or its `tipValues` when what it draws is not what it counts,
  * as the requests without an error that a bar of requests stacks its errors on.
+ * `window` is the x axis, chartWindow(t) by default, kept until the next `update` so a theme flip
+ * redraws the same axis; the charts of a page that mix buckets and samples name one window.
  */
 export function timeSeries(container, spec) {
+  let win = spec.window || chartWindow(spec.t);
   const chart = new Chart(container, (width, height, colors) => {
     const xs = (spec.t || []).map((ms) => ms / 1000);
     const { columns, order, column, slotOf, bars } = stackColumns(spec.series);
-    const data = [xs, ...columns];
-    const scales = { x: { time: true } };
+    const from = win.from / 1000, to = win.to / 1000;
+    // uPlot ranges no axis over no data, so a chart with no point holds the window's two ends.
+    const data = xs.length ? [xs, ...columns] : [[from, to], ...columns.map(() => [null, null])];
+    const scales = { x: { time: true, range: () => [from, to] } };
+    // One step of the series, the time a bucket or a sample stands for.
+    const step = xs.length > 1 ? (xs[xs.length - 1] - xs[0]) / (xs.length - 1) : 0;
     const counts = countScales(spec.series);
     const series = [{ label: 'Time' }];
     for (const specIndex of order) {
@@ -454,14 +474,16 @@ export function timeSeries(container, spec) {
           y: false,
           drag: { x: false, y: false },
           points: { size: 7, width: 2, fill: (u, i) => u.series[i].stroke },
+          // Over the part of the window with no point near, the pointer reads nothing rather than the nearest sample.
+          hover: { prox: (u) => Math.max(MIN_HOVER_REACH_PX, (step / (to - from)) * (u.bbox.width / (devicePixelRatio || 1))) },
         },
         padding: [10, 8, 0, 0],
         hooks: {
           draw: [(u) => drawMarks(u, colors)],
           setCursor: [(u) => {
             const tip = tooltipFor(container);
-            const { idx, left, top } = u.cursor;
-            if (idx == null || left < 0) { tip.classList.remove('show'); return; }
+            const { idx, idxs, left, top } = u.cursor;
+            if (idx == null || left < 0 || idxs[1] == null) { tip.classList.remove('show'); return; }
             const rows = spec.series.map((s, i) => {
               const v = (s.tipValues || s.values || [])[idx];      // the raw value, not the stacked one
               if (v == null) return null;
@@ -483,6 +505,7 @@ export function timeSeries(container, spec) {
 
   chart.update = (next) => {
     Object.assign(spec, next);
+    win = next.window || chartWindow(spec.t);
     chart.rebuild();
   };
   return chart;

@@ -146,6 +146,33 @@ test('the Metrics and JVM charts take the new palette when the theme flips (ui.a
   }
 });
 
+test('every chart of the JVM page runs over the axis of the GC buckets, whatever the samples cover (pages.adoc#jvm)', async () => {
+  const served = globalThis.fetch;
+  const lateSeries = (res) => {
+    const start = res.gc[0].t.length - 12;
+    for (const series of [res.heap, res.nonHeap, res.threads, res.cpu, res.classes, ...res.pools, ...res.connectionPools]) {
+      for (const [key, values] of Object.entries(series)) if (Array.isArray(values) && values.length === res.gc[0].t.length) series[key] = values.slice(start);
+    }
+    return res;
+  };
+  globalThis.fetch = async (input, init) => {
+    const res = await served(input, init);
+    return new URL(input, location.href).pathname === '/api/jvm' ? new Response(JSON.stringify(lateSeries(await res.json()))) : res;
+  };
+  try {
+    const jvm = await visit('jvm', {}, ids.service);
+    const plots = jvm.root.querySelectorAll('div.chart').map((c) => c.children[0].plot);
+    assert.ok(plots.length >= 7, plots.length + ' charts');
+    const gc = plots.find((p) => p.opts.series.some((s) => /count$/.test(s.label)));
+    assert.ok(plots.some((p) => p.data[0][0] > gc.data[0][0]), 'the samples start later than the buckets');
+    for (const plot of plots) assert.deepEqual(plot.opts.scales.x.range(), gc.opts.scales.x.range());
+    assert.equal(gc.opts.scales.x.range()[0], gc.data[0][0], 'and the axis starts at the first bucket');
+    jvm.instance.destroy();
+  } finally {
+    globalThis.fetch = served;
+  }
+});
+
 test('the JVM page draws every CPU point as a percentage, a sum above 1.0 too (pages.adoc#jvm)', async () => {
   const served = globalThis.fetch;
   const t = [Date.now() - 30000, Date.now() - 20000, Date.now() - 10000, Date.now()];

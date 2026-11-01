@@ -4,7 +4,7 @@ import * as api from '../api.js';
 import * as router from '../router.js';
 import { h, fill, panel, chip, emptyState } from '../ui.js';
 import { pageLoader, skeleton } from '../page.js';
-import { chartBox, alignedTimes, alignTo, seriesToken } from '../charts.js';
+import { chartBox, chartWindow, alignedTimes, alignTo, seriesToken } from '../charts.js';
 import { count } from '../format.js';
 
 const MIB = 1024 * 1024;
@@ -12,6 +12,8 @@ const toMib = (arr) => (arr || []).map((v) => (v == null ? null : v / MIB));
 
 export function render(root, ctx) {
   const charts = new Map();
+  /** The window every chart of a paint runs over. */
+  let axis = null;
 
   const head = h('div.trace-head');
   const headPanel = panel({}, head);
@@ -33,7 +35,7 @@ export function render(root, ctx) {
       grid.appendChild(box.node);
       charts.set(id, box);
     }
-    box.show(spec);
+    box.show({ ...spec, window: axis });
   }
 
   function pickService(res) {
@@ -59,6 +61,7 @@ export function render(root, ctx) {
     if (res.services) { pickService(res.services); return; }
     const data = res.jvm;
     const heap = data.heap || {};
+    const gc = data.gc || [];
     if (!(heap.t || []).length && !(data.threads && (data.threads.t || []).length)) {
       reset();
       layout.replace(panel({ title: 'JVM' }, emptyState(
@@ -74,6 +77,10 @@ export function render(root, ctx) {
         runtime.pid ? chip('pid ' + runtime.pid) : null,
         runtime.host ? chip(runtime.host) : null,
         runtime.cpuCount ? chip(count(runtime.cpuCount) + ' cpu') : null));
+
+    // The collections are bucketed and the rest sampled: one axis, the buckets', so an instant
+    // falls at the same place on every chart.
+    axis = chartWindow((gc[0] || {}).t);
 
     chartPanel('heap', 'Heap memory', {
       height: 170, t: heap.t || [],
@@ -105,7 +112,6 @@ export function render(root, ctx) {
       axes: [{ scale: 'y', label: 'MiB' }],
     });
 
-    const gc = data.gc || [];
     chartPanel('gc', 'Garbage collection', {
       height: 170, t: (gc[0] || {}).t || [],
       series: gc.flatMap((g, i) => [

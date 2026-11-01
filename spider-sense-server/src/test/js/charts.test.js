@@ -5,9 +5,19 @@ import './browser-env.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { document } from './fake-dom.js';
-import { legendItems, alignedTimes, alignTo, stackColumns, tipLeft, valueText, tickText, durationRange, countScales, COUNT_INCRS, timeTicks, timeSeries, chartBox, retheme } from '../../main/resources/public/assets/js/charts.js';
+import { legendItems, alignedTimes, alignTo, stackColumns, tipLeft, valueText, tickText, durationRange, countScales, COUNT_INCRS, timeTicks, timeSeries, chartBox, chartWindow, retheme } from '../../main/resources/public/assets/js/charts.js';
 import * as fmt from '../../main/resources/public/assets/js/format.js';
 import { throughputSpec } from '../../main/resources/public/assets/js/throughput.js';
+import { windowFor } from '../../main/resources/public/assets/js/api.js';
+
+/** Puts the pointer over point `idx`, as uPlot does, and answers the chart's tooltip. */
+function pointAt(chart, idx, container, cursor = {}) {
+  chart.plot.cursor = { idx, idxs: chart.plot.series.map(() => idx), left: 10, top: 10, ...cursor };
+  for (const hook of chart.plot.opts.hooks.setCursor) hook(chart.plot);
+  return container.querySelector('.chart-tip');
+}
+
+const xRange = (chart) => chart.plot.opts.scales.x.range();
 
 test('the legend lists the series under their legend label, leaving out the hidden ones', () => {
   const spec = {
@@ -44,9 +54,7 @@ test('both throughput modes draw a bar as tall as its requests with the errors o
   }
   const container = document.createElement('div');
   const chart = timeSeries(container, throughputSpec(series, 'requests'));
-  chart.plot.cursor = { idx: 0, left: 10, top: 10 };
-  for (const hook of chart.plot.opts.hooks.setCursor) hook(chart.plot);
-  const tip = container.querySelector('.chart-tip').innerHTML;
+  const tip = pointAt(chart, 0, container).innerHTML;
   assert.match(tip, /Requests<\/span><span class="v">10</, 'the requests, errors included: ' + tip);
   assert.match(tip, /Errors<\/span><span class="v">1</);
   chart.destroy();
@@ -205,9 +213,81 @@ test('a time-series tooltip names the day of a point before today', () => {
   const at = Date.now() - 2 * 86400000;
   const container = document.createElement('div');
   const chart = timeSeries(container, { t: [at, at + 60000], series: [{ label: 'Requests', values: [3, 4] }] });
-  chart.plot.cursor = { idx: 0, left: 10, top: 10 };
-  for (const hook of chart.plot.opts.hooks.setCursor) hook(chart.plot);
-  const tip = container.querySelector('.chart-tip').innerHTML;
+  const tip = pointAt(chart, 0, container).innerHTML;
   assert.ok(tip.includes(`<div class="t">${fmt.day(at)} ${fmt.clock(at)}</div>`), tip);
+  chart.destroy();
+});
+
+test('a chart runs over the whole window, however little of it the data covers (ui.adoc#time-series-charts)', () => {
+  const win = windowFor();
+  const late = win.to - 60000;
+  const chart = timeSeries(document.createElement('div'), { t: [late, win.to - 30000], series: [{ label: 'heap', values: [1, 2] }] });
+  const [from, to] = xRange(chart);
+  assert.ok(Math.abs(from * 1000 - win.from) < 1000, 'it starts where the window does, not at the first sample');
+  assert.ok(Math.abs(to * 1000 - win.to) < 1000, 'and ends where the window does');
+  chart.destroy();
+});
+
+test('the first bucket, which starts before the window, stays on the axis', () => {
+  const realNow = Date.now;
+  const now = realNow();
+  Date.now = () => now;
+  try {
+    const win = windowFor();
+    const bucket = win.from - 7000;
+    assert.deepEqual(chartWindow([bucket, bucket + 15000]), { ...win, from: bucket }, 'or uPlot leaves it out, and under `all` it holds the oldest span');
+    assert.equal(chartWindow([win.to - 1000]).from, win.from, 'a sample in the window moves nothing');
+    assert.equal(chartWindow().from, win.from);
+    const chart = timeSeries(document.createElement('div'), { t: [bucket, bucket + 15000], series: [{ label: 'n', values: [1, 2] }] });
+    assert.equal(xRange(chart)[0], bucket / 1000);
+    chart.destroy();
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test('a chart with no point draws the window, and an update moves it', () => {
+  const win = { from: 1000000, to: 1900000 };
+  const chart = timeSeries(document.createElement('div'), { t: [], window: win, series: [{ label: 'a', values: [] }, { label: 'b', values: [] }] });
+  assert.deepEqual(chart.plot.data, [[1000, 1900], [null, null], [null, null]]);
+  assert.deepEqual(xRange(chart), [1000, 1900]);
+  chart.update({ t: [1500000], window: { from: 1200000, to: 2100000 }, series: [{ label: 'a', values: [1] }, { label: 'b', values: [2] }] });
+  assert.deepEqual(xRange(chart), [1200, 2100]);
+  chart.destroy();
+});
+
+test('a theme flip redraws the axis the data was loaded for, and the next load moves it', () => {
+  const box = chartBox({ title: 'Metric' });
+  const realNow = Date.now;
+  const start = realNow();
+  const spec = { t: [start - 60000, start], series: [{ label: 'v', values: [1, 2] }] };
+  try {
+    box.show(spec);
+    const plotOf = () => box.body.children[0].plot;
+    const before = plotOf().opts.scales.x.range();
+    Date.now = () => start + 600000;
+    retheme();
+    assert.deepEqual(plotOf().opts.scales.x.range(), before, 'the same axis, ten minutes later');
+    box.show(spec);
+    assert.ok(plotOf().opts.scales.x.range()[1] > before[1], 'a new answer follows the clock');
+  } finally {
+    Date.now = realNow;
+    box.destroy();
+  }
+});
+
+test('over the part of the window with no point near, the tooltip stays hidden', () => {
+  const t0 = Date.now() - 45000;
+  const container = document.createElement('div');
+  const chart = timeSeries(container, {
+    t: [t0, t0 + 15000, t0 + 30000, t0 + 45000], window: { from: t0 - 855000, to: t0 + 45000 }, series: [{ label: 'heap', values: [1, 2, 3, 4] }],
+  });
+  assert.ok(pointAt(chart, 0, container).classList.contains('show'), 'the pointer on a point reads it');
+  assert.ok(!pointAt(chart, 0, container, { idxs: [0, null] }).classList.contains('show'), 'uPlot found none within reach');
+  const prox = chart.plot.opts.cursor.hover.prox;
+  chart.plot.bbox.width = 90000;
+  assert.equal(prox(chart.plot), 1500, 'one step of the series: 15 s of 900 s across the plot');
+  chart.plot.bbox.width = 300;
+  assert.equal(prox(chart.plot), 16, 'and 16 px at the least, however close the points lie');
   chart.destroy();
 });
