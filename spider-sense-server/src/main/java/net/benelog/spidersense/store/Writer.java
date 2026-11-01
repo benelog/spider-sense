@@ -643,11 +643,18 @@ public final class Writer implements AutoCloseable {
      * {@code first_seen} must survive, so this is an update-then-insert rather
      * than a MERGE that would overwrite it.
      *
-     * <p>The start marks are read first, because a sighting from a process new to
-     * this service means the application was restarted, and that moment is worth a
-     * {@code start} mark: it is what
+     * <p>A sighting from a process new to this service means the application was
+     * restarted, and that moment is worth a {@code start} mark: it is what
      * {@code since=start} resolves to, and nobody had to ask for it
      * (marks-and-compare.adoc#start-marks).
+     *
+     * <p>The marks are read after the row is written, in this transaction, so the lock
+     * on the row orders them with the sweep that forgets a service
+     * ({@link Sweeper#forgetServices}). A write that meets that sweep waits for it and
+     * finds the row gone, and the marks read after it are what the sweep left; read
+     * before it, they would show the mark the sweep was deleting, and the row would
+     * come back without one. The row as it stood is read first, since the write
+     * replaces the process of the last export, and it counts only if the write found it.
      *
      * @return the sightings of the services that had no row, whose rows this inserted
      */
@@ -661,20 +668,31 @@ public final class Writer implements AutoCloseable {
         List<Batch.Sighting> inserted = new ArrayList<>();
         for (Batch.Sighting sighting : sightings.values()) {
             ServiceRow row = ServiceRow.of(sighting);
-            markRestart(connection, row, instanceOf(sighting), startOf(batches, sighting));
+            ServiceRow last = storedRow(connection, row.name());
+            boolean found;
             try (PreparedStatement update = connection.prepareStatement(ServiceRow.UPDATE)) {
                 row.bindUpdate(update);
-                if (update.executeUpdate() > 0) {
-                    continue;
+                found = update.executeUpdate() > 0;
+            }
+            if (!found) {
+                try (PreparedStatement insert = connection.prepareStatement(ServiceRow.INSERT)) {
+                    row.bindInsert(insert);
+                    insert.executeUpdate();
                 }
+                inserted.add(sighting);
             }
-            try (PreparedStatement insert = connection.prepareStatement(ServiceRow.INSERT)) {
-                row.bindInsert(insert);
-                insert.executeUpdate();
-            }
-            inserted.add(sighting);
+            markRestart(connection, row, found ? last : null, instanceOf(sighting), startOf(batches, sighting));
         }
         return inserted;
+    }
+
+    private static @Nullable ServiceRow storedRow(Connection connection, String service) throws SQLException {
+        try (PreparedStatement select = connection.prepareStatement("SELECT * FROM service WHERE name = ?")) {
+            select.setString(1, service);
+            try (ResultSet rs = select.executeQuery()) {
+                return rs.next() ? ServiceRow.read(rs) : null;
+            }
+        }
     }
 
     /** How far before its receipt a run's first record may have started (a metric export interval). */
@@ -750,9 +768,11 @@ public final class Writer implements AutoCloseable {
      * both processes send to would forget it. The process of the service's last
      * export is not new after one either: the service row keeps its pid, and the
      * flush that wrote the row marked it ({@link #lastExportedBy}).
+     *
+     * @param last the service's row as this flush found it, or null when it found none
      */
-    private void markRestart(Connection connection, ServiceRow service, @Nullable String instance, long at)
-            throws SQLException {
+    private void markRestart(Connection connection, ServiceRow service, @Nullable ServiceRow last,
+            @Nullable String instance, long at) throws SQLException {
         Long pid = service.pid();
         if (pid == null) {
             return;
@@ -761,7 +781,7 @@ public final class Writer implements AutoCloseable {
                 instance == null ? "pid " + pid : "pid " + pid + " instance " + instance);
         String marked = mark.storedService() + "\0" + mark.storedNote();
         if (markedStarts.contains(marked)) {
-            if (hasRow(connection, service.name())) {
+            if (last != null) {
                 return;
             }
             markedStarts.remove(marked);
@@ -779,7 +799,7 @@ public final class Writer implements AutoCloseable {
                 }
             }
         }
-        if (lastExportedBy(connection, service.name(), pid, instance)) {
+        if (lastExportedBy(connection, last, pid, instance)) {
             markedStarts.add(marked);
             return;
         }
@@ -789,39 +809,31 @@ public final class Writer implements AutoCloseable {
         }
     }
 
-    private static boolean hasRow(Connection connection, String service) throws SQLException {
-        try (PreparedStatement select = connection.prepareStatement("SELECT 1 FROM service WHERE name = ?")) {
-            select.setString(1, service);
+    /**
+     * Whether {@code last}, the row as this flush found it, names {@code pid} and
+     * {@code instance}, the process of the service's last export, while the service has a
+     * start mark: the flush that wrote that process into the row marked it, whatever became
+     * of the mark since. The instance is the {@code service.instance.id} of the row's
+     * resource, so a process that reuses the pid of the last one, as a restarted container's
+     * entrypoint does, is not the last one. A service with no start mark at all gets one,
+     * since {@code since=start} needs it, which also covers a row an import wrote with the
+     * pid of a process on another machine.
+     */
+    private static boolean lastExportedBy(Connection connection, @Nullable ServiceRow last, Long pid,
+            @Nullable String instance) throws SQLException {
+        if (last == null || !pid.equals(last.pid())) {
+            return false;
+        }
+        Object stored = AttrJson.decode(last.resource()).get(INSTANCE_ID);
+        if (instance != null && !instance.equals(stored)) {
+            return false;
+        }
+        try (PreparedStatement select = connection.prepareStatement(
+                "SELECT 1 FROM mark WHERE name = ? AND service = ?")) {
+            select.setString(1, Marks.START);
+            select.setString(2, last.name());
             try (ResultSet rs = select.executeQuery()) {
                 return rs.next();
-            }
-        }
-    }
-
-    /**
-     * Whether the stored row of {@code service} names {@code pid} and {@code instance},
-     * the process of its last export, while the service has a start mark: the flush that
-     * wrote that process into the row marked it, whatever became of the mark since. The
-     * instance is the {@code service.instance.id} of the row's resource, so a process
-     * that reuses the pid of the last one, as a restarted container's entrypoint does, is
-     * not the last one. A service with no start mark at all gets one, since
-     * {@code since=start} needs it, which also covers a row an import wrote with the pid
-     * of a process on another machine.
-     */
-    private static boolean lastExportedBy(Connection connection, String service, long pid,
-            @Nullable String instance) throws SQLException {
-        try (PreparedStatement select = connection.prepareStatement(
-                "SELECT s.resource FROM service s WHERE s.name = ? AND s.pid = ?"
-                        + " AND EXISTS (SELECT 1 FROM mark m WHERE m.name = ? AND m.service = s.name)")) {
-            select.setString(1, service);
-            select.setLong(2, pid);
-            select.setString(3, Marks.START);
-            try (ResultSet rs = select.executeQuery()) {
-                if (!rs.next()) {
-                    return false;
-                }
-                Object stored = AttrJson.decode(rs.getString(1)).get(INSTANCE_ID);
-                return instance == null || instance.equals(stored);
             }
         }
     }

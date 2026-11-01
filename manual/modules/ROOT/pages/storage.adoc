@@ -278,6 +278,7 @@ It also publishes a `service` event for each service whose row the flush inserte
 The `service` row is merged on every flush that carries the service.
 When the sighting comes from a process that no `start` mark of that service names yet, the writer also inserts a `mark` named `start` for that service with the note `pid <pid> instance <service.instance.id>`, or `pid <pid>` when the resource has no `service.instance.id` (xref:marks-and-compare.adoc#start-marks[Automatic start marks]).
 It compares with the marks rather than with the one `pid` the `service` row stores, because two processes may export one service name at once, an application and its tests or two instances of one application, and each export of the other would otherwise insert a mark.
+It reads the marks after it has written the row, in the same transaction, so that the lock on the row orders them with the sweep that forgets a service (<<retention,Retention>>).
 `since=start` resolves to that mark.
 A JVM shutdown hook flushes what is queued, and then closes the database.
 H2 closes a file database from an exit hook of its own, and the JVM runs its hooks concurrently in no set order, so H2 may close the pool's connections under that flush.
@@ -428,6 +429,7 @@ The sweep forgets a service last, so a test, a renamed application or a mistaken
 A service goes once it has no span inside the retention and its `last_seen` is older than twice the retention, and each of its `start` marks goes with the row.
 Every export moves `last_seen`, of spans, of logs and of metrics alike, so nothing above stops holding for a service that still runs: an application under the Java agent exports its JVM metrics however quiet it is.
 A flush of another process may be committing the service's first sighting in that long, so the sweep locks the rows it found and reads them again before it deletes, as it does for `metric_series`.
+A flush that comes after that lock waits at the row and finds it gone, and the marks it then reads hold none of the service's, so the row it writes never comes back without a `start` mark.
 A service back after that is a new one: its first export inserts its row and a `start` mark, whatever the writer remembered of its process, and the row names a first sighting of that moment.
 `DELETE /api/data` runs the same deletes without the time bound, and empties `ack`, acknowledgements and resolutions alike.
 It runs them in one transaction, after the writer of its process has flushed what was queued and while that writer flushes nothing else.

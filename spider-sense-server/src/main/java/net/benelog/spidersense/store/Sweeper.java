@@ -108,27 +108,32 @@ public final class Sweeper implements AutoCloseable {
      * a service still exporting is never among them. A writer may be committing the first
      * sighting in that long, in another process sharing the file; it locks the row it updates,
      * so this locks the candidates and reads them again once the lock is held, as
-     * {@link #deleteOrphanSeries(Connection)} does and for the same reason.
+     * {@link #deleteOrphanSeries(Connection)} does and for the same reason. A flush that comes
+     * after the lock waits at that row, and reads the marks only then, so it marks the start of
+     * the service it brings back.
      *
      * @return the number of rows deleted
      */
     static int forgetServices(Sql sql, long spansFrom, long seenFrom) {
-        return sql.transaction(connection -> {
-            String forgotten = "SELECT d.name FROM service d WHERE d.last_seen < ? AND NOT EXISTS"
-                    + " (SELECT 1 FROM span s WHERE s.service = d.name AND s.start_ms >= ?)";
-            int deleted = 0;
-            for (List<String> chunk : Sql.chunks(names(connection, forgotten, List.of(seenFrom, spansFrom)))) {
-                String in = Sql.placeholders(chunk.size());
-                names(connection, "SELECT name FROM service WHERE name IN (" + in + ") FOR UPDATE", chunk);
-                List<Object> stillForgotten = new ArrayList<>(List.of(seenFrom, spansFrom));
-                stillForgotten.addAll(chunk);
-                List<String> services = names(connection, forgotten + " AND d.name IN (" + in + ")", stillForgotten);
-                if (!services.isEmpty()) {
-                    deleted += deleteServices(connection, services);
-                }
+        return sql.transaction(connection -> forgetServices(connection, spansFrom, seenFrom), "the service sweep");
+    }
+
+    /** The same inside the caller's transaction, which commits it, so a test can choose the moment. */
+    static int forgetServices(Connection connection, long spansFrom, long seenFrom) throws SQLException {
+        String forgotten = "SELECT d.name FROM service d WHERE d.last_seen < ? AND NOT EXISTS"
+                + " (SELECT 1 FROM span s WHERE s.service = d.name AND s.start_ms >= ?)";
+        int deleted = 0;
+        for (List<String> chunk : Sql.chunks(names(connection, forgotten, List.of(seenFrom, spansFrom)))) {
+            String in = Sql.placeholders(chunk.size());
+            names(connection, "SELECT name FROM service WHERE name IN (" + in + ") FOR UPDATE", chunk);
+            List<Object> stillForgotten = new ArrayList<>(List.of(seenFrom, spansFrom));
+            stillForgotten.addAll(chunk);
+            List<String> services = names(connection, forgotten + " AND d.name IN (" + in + ")", stillForgotten);
+            if (!services.isEmpty()) {
+                deleted += deleteServices(connection, services);
             }
-            return deleted;
-        }, "the service sweep");
+        }
+        return deleted;
     }
 
     private static int deleteServices(Connection connection, List<String> services) throws SQLException {

@@ -574,6 +574,89 @@ class WriterTest {
         database.close();
     }
 
+    /** The sweep of another process has forgotten a service whose mark this writer never read. */
+    @Test
+    void aFlushThatLosesTheServiceSweepBringsTheServiceBackWithAStartMark() throws Exception {
+        Database database = Database.open(fileUrl(), dir.resolve("sense.mv.db"));
+        insertService(database, 100);
+        TestStore.startMark(database.sql(), "orders", "pid 100", 1);
+
+        flushOnceTheSweepHoldsTheRow(database, writer(database));
+
+        assertThat(startNotes(database)).containsExactly("pid 100");
+        database.close();
+    }
+
+    /** A process whose mark the writer found is not marked again unless the service is gone. */
+    @Test
+    void aFlushThatLosesTheServiceSweepMarksAProcessTheWriterRemembers() throws Exception {
+        Database database = Database.open(fileUrl(), dir.resolve("sense.mv.db"));
+        Writer writer = writer(database);
+        writer.submit(sighting(100, 1));
+        writer.flushNow();
+        writer.submit(sighting(100, 2));
+        writer.flushNow();
+
+        flushOnceTheSweepHoldsTheRow(database, writer);
+
+        assertThat(startNotes(database)).containsExactly("pid 100");
+        database.close();
+    }
+
+    /** The process of the last export is not new, unless the sweep took the row that says so. */
+    @Test
+    void aFlushThatLosesTheServiceSweepMarksTheProcessOfTheRowItTook() throws Exception {
+        Database database = Database.open(fileUrl(), dir.resolve("sense.mv.db"));
+        insertService(database, 100);
+        TestStore.startMark(database.sql(), "orders", "pid 200", 1);
+
+        flushOnceTheSweepHoldsTheRow(database, writer(database));
+
+        assertThat(startNotes(database)).containsExactly("pid 100");
+        database.close();
+    }
+
+    private static void insertService(Database database, long pid) {
+        database.sql().update("INSERT INTO service (name, language, pid, first_seen, last_seen, resource)"
+                + " VALUES ('orders', 'java', ?, 1, 1, '{}')", List.of(pid));
+    }
+
+    /** A sighting of {@code orders} from process {@code pid}, and nothing else. */
+    private static Batch sighting(long pid, long at) {
+        Batch batch = new Batch();
+        batch.saw(new Batch.Sighting("orders", java.util.Map.of("process.pid", pid), at));
+        return batch;
+    }
+
+    private static List<String> startNotes(Database database) {
+        return database.sql().query("SELECT note FROM mark WHERE name = ? AND service = 'orders'",
+                List.of(Marks.START), rs -> rs.getString(1));
+    }
+
+    /**
+     * Process 100 exports at the moment the sweep of another process forgets its service: the
+     * sweep has deleted the marks and the row and has not committed, so they still read as there,
+     * and the flush reaches the row while the sweep holds it. It must come out as a service back
+     * from being forgotten, with a row, or {@code since=start} fails for it until its next start.
+     */
+    private void flushOnceTheSweepHoldsTheRow(Database database, Writer writer) throws Exception {
+        writer.submit(sighting(100, AT));
+        try (java.sql.Connection sweep = database.sql().connection()) {
+            sweep.setAutoCommit(false);
+            assertThat(Sweeper.forgetServices(sweep, AT, AT)).as("the row and its mark").isEqualTo(2);
+
+            var flush = java.util.concurrent.CompletableFuture.runAsync(writer::flushNow);
+            LockWaits.awaitBlocked(database.sql(), 1);
+            assertThat(flush).as("the flush waits for the sweep's lock").isNotDone();
+            sweep.commit();
+            flush.get(10, java.util.concurrent.TimeUnit.SECONDS);
+        }
+
+        assertThat(writer.droppedBatches()).isZero();
+        assertThat(database.sql().query("SELECT last_seen FROM service WHERE name = 'orders'", List.of(),
+                rs -> rs.getLong(1))).containsExactly(AT);
+    }
+
     // --- DELETE /api/data ------------------------------------------------------------
 
     /**
