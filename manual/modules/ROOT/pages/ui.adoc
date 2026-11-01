@@ -304,6 +304,10 @@ A refusal, an answer with an error status, keeps the `Request failed` heading an
 
 Durations carry one decimal below 100 ms and none above, and are given in seconds (`s`) above 10 s.
 A chart's tooltip follows that rule, each duration carrying its own unit.
+A finding's title and `why` do not follow it: they are the text rendering's own sentences and keep its numbers, one decimal at any size, as in `p95 3,403.3 ms`.
+They are the bytes the `findings` command prints and xref:pages.adoc#copy-as-markdown[*Copy as Markdown*] copies, so the page and the CLI say a finding the same way.
+A grouped message in them keeps its `?` masks, as in `request timed out after ?ms`, and the sample's exception chain on the error page holds the values.
+The records on the Logs page hold the values of a `log-error`, which has no error page.
 The ticks of an axis labelled `ms` stay in milliseconds, with thousands separators, so one axis never mixes two units.
 Counts carry thousands separators, rates two decimals, and percentages one.
 A count with its noun takes the singular for one alone, as in `1 span`, `1 call` or `1 request`, and the plural for any other count.
