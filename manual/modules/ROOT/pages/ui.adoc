@@ -436,7 +436,7 @@ Their ratios are these, on the three backgrounds and on the tint each sits on, `
 |===
 
 Dimmed text is set in `--text-muted`, never in a colour at a reduced opacity.
-An opacity under 1 fades only what holds no text: a hidden series' swatch, an acknowledged finding's dots, and the boxes, icons and curves the Map leaves out of a highlight.
+An opacity under 1 fades only what holds no text: a hidden series' swatch, an acknowledged finding's dots, and the boxes, icons, curves and bands the Map leaves out of a highlight.
 A chart writes the text on its canvas in the text tokens too: an axis drawn in a colour, such as the `--accent` p95 axis, writes its values and its label in that colour's text token, or in `--text-muted` when the colour has none.
 
 A clickable table row takes the focus, and Enter or Space on the row does what a click does.
