@@ -467,6 +467,27 @@ class ApiTest {
         });
     }
 
+    /**
+     * {@code /api/map} reads the server's clock, so a call that has not settled waits for it, and
+     * the service's own {@code dependencies} list the call at once. The span ends a minute from now,
+     * so that no pause of the test runs its time out.
+     */
+    @Test
+    void aCallThatHasNotSettledWaitsOnTheMapAndNotInTheDependencies() {
+        serve((client, assembly) -> {
+            long now = System.currentTimeMillis();
+            postProtobuf(client, "/v1/traces", Otlp.traces(Otlp.service("load-gen"),
+                    Otlp.span(TRACE, ROOT, "GET", Span.SpanKind.SPAN_KIND_CLIENT, now, 60_000,
+                            Otlp.attr("http.request.method", "GET"), Otlp.attr("server.address", "localhost"),
+                            Otlp.attr("server.port", 8081), Otlp.attr("url.full", "http://localhost:8081/books")))
+                    .toByteArray());
+            String window = "?from=" + (now - 60_000) + "&to=" + (now + 120_000);
+
+            assertThat(node(json(client.get("/api/map" + window)), "http:localhost:8081")).isNull();
+            assertThat(json(client.get("/api/services/load-gen" + window)).getArray("dependencies")).hasSize(1);
+        });
+    }
+
     /** Two letters for {@code n}, so that no digit is normalised away and two names stay two groups. */
     private static String letters(int n) {
         return "" + (char) ('a' + n / 26) + (char) ('a' + n % 26);

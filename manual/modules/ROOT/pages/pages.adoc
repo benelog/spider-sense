@@ -248,6 +248,13 @@ So a service's database sits level with it and most edges stay short, and the or
 The layout, the lanes of the edges and the places of their labels are computed once per set of nodes and edges and kept while Live refreshes the numbers, so no node jumps.
 A label whose text outgrows the width it was placed for, as a count gains a digit or an edge its first errors, would touch a neighbour where it is, so every label is placed again on the curves it has, and a refresh that widens no label moves none.
 An edge that appears or leaves the window, which can move a service to another column, lays the map out again.
+The set of nodes and edges does not follow the order in which the two spans of a call land.
+The two sides export on batches of their own, so either span can land first.
+An HTTP or RPC call counts as a call to a host nobody traces only once it ended more than 2.2 s ago, and a request whose caller's span is not stored counts as traffic from outside only after the same wait.
+By then the other span has landed, if there is one.
+A host nobody traces therefore reaches the Map that much later, while a database or a queue reaches it at once.
+A window that ended long enough ago holds no call still waiting, so it reads the same whenever it is asked.
+The 2.2 s is two of the agent's batch delays (xref:configuration.adoc#opentelemetry-properties[`otel.bsp.schedule.delay`]) and one flush of the writer, so a sender on a longer delay can still show such a call for a moment.
 
 [#map-nodes]
 A node is a rounded rectangle of 200×64 with an icon for its kind: service, database, a trace icon for `http`, a log icon for messaging, and a person for `user`.

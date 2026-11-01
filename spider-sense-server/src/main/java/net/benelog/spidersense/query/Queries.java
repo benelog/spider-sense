@@ -37,6 +37,7 @@ import net.benelog.spidersense.store.SpanRecord;
 import net.benelog.spidersense.store.Sql;
 import net.benelog.spidersense.store.Tingle;
 import net.benelog.spidersense.store.Tingles;
+import net.benelog.spidersense.store.Writer;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -76,6 +77,30 @@ public final class Queries {
             PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY duration_ns) AS p50_ns,
             PERCENTILE_DISC(0.95) WITHIN GROUP (ORDER BY duration_ns) AS p95_ns,
             PERCENTILE_DISC(0.99) WITHIN GROUP (ORDER BY duration_ns) AS p99_ns""";
+
+    /**
+     * The delay of the batch that carries a span out of a process, which
+     * {@code SpiderSenseAgent.applyOtelDefaults} sets as {@code otel.bsp.schedule.delay}.
+     */
+    private static final long EXPORT_DELAY_MS = 1_000;
+
+    /**
+     * How long after a span ended the map takes what is missing of its call to be missing for
+     * good (pages.adoc#map).
+     *
+     * <p>The two sides of a call export on batches of their own, so either span lands first, and
+     * until the other does the call reads as one to a host nobody traces, or as a request from
+     * outside. The two end within a millisecond or so of each other, so the late one is stored within
+     * one batch delay of its process and one flush of the writer: 1.2 s, of which the most measured
+     * on the shared demo was 1.3 s over 312 calls. The other side's batch adds nothing to that, since
+     * the age runs from the end of the span rather than from its arrival. It is counted all the same,
+     * as the margin: an export under way when a span ends holds the next batch back, a flush can
+     * run behind a burst, and the end is the sender's clock read against this one.
+     *
+     * <p>A sender on a longer batch delay of its own outlasts this, and its calls can still show for
+     * a moment. The wait stays short because a host nobody traces reaches the map this much later.
+     */
+    static final long SETTLE_MS = 2 * EXPORT_DELAY_MS + Writer.FLUSH_INTERVAL_MS;
 
     private final Sql sql;
     private final Tingles tingles;
@@ -1569,7 +1594,7 @@ public final class Queries {
     /** What one service calls: its outbound spans grouped by target. */
     public List<Stats.Dependency> dependencies(String service, Window window) {
         List<Stats.Dependency> dependencies = new ArrayList<>();
-        dependencyCalls(window, service, Set.of()).forEach((caller, calls) -> {
+        dependencyCalls(outboundSpans(window, service), Set.of()).forEach((caller, calls) -> {
             CallStats stats = calls.stats();
             dependencies.add(new Stats.Dependency(caller.target().category(), caller.target().target(),
                     stats.calls(), stats.errors(), stats.avgMs(), stats.p95Ms()));
@@ -1596,13 +1621,10 @@ public final class Queries {
      * attributes are left unread. A group keeps the duration of each call and the count of the failed ones,
      * and nothing of the span.
      *
+     * @param where   which spans, {@link #outboundSpans} or fewer
      * @param skipped the outbound spans to leave out, by {@link Ancestry#key}
      */
-    private Map<CallerKey, Calls> dependencyCalls(Window window, @Nullable String service,
-            Set<String> skipped) {
-        Where where = Where.window(window, service)
-                .and("kind NOT IN ('SERVER', 'CONSUMER')")
-                .and("category IN " + DEPENDENCY_CATEGORIES);
+    private Map<CallerKey, Calls> dependencyCalls(Where where, Set<String> skipped) {
         Map<CallerKey, Calls> byCaller = new LinkedHashMap<>();
         sql.forEach("SELECT trace_id, span_id, parent_span_id, service, name, kind, start_ns, duration_ns,"
                 + " status, status_message, scope, error, category, db_system, db_namespace,"
@@ -1620,6 +1642,13 @@ public final class Queries {
                             key -> new Calls()).add(Rows.ms(rs, "duration_ns"), rs.getBoolean("error"));
                 });
         return byCaller;
+    }
+
+    /** The spans of the window that call a dependency, of one service or of every one. */
+    private static Where outboundSpans(Window window, @Nullable String service) {
+        return Where.window(window, service)
+                .and("kind NOT IN ('SERVER', 'CONSUMER')")
+                .and("category IN " + DEPENDENCY_CATEGORIES);
     }
 
     /**
@@ -2143,10 +2172,18 @@ public final class Queries {
      * shows as nothing, as the first read draws no edge from a service to itself. A
      * message a service consumes itself stays a call to its destination.
      *
+     * <p>The second and third reads judge a span by what is not stored, which may yet land, so
+     * a span that may be waiting for the other half of its call counts only once it has settled
+     * ({@link #SETTLE_MS}). That is one rule with no branch on whether the window ends now: over a
+     * window that ended long enough ago it holds for every span, so such a window reads the same
+     * whenever it is asked.
+     *
      * <p>A service node's numbers are the {@link Stats.ServiceSummary} numbers, so
      * the map and the service page can never disagree.
+     *
+     * @param now the time on the server's clock, which a span's end is compared with
      */
-    public Stats.ServiceMap map(Window window) {
+    public Stats.ServiceMap map(Window window, long now) {
         Map<String, Stats.ServiceSummary> summaries = new LinkedHashMap<>();
         Set<String> named = new LinkedHashSet<>();
         for (Stats.ServiceSummary summary : services(window)) {
@@ -2155,9 +2192,10 @@ public final class Queries {
                 named.add(summary.name());
             }
         }
+        long settled = now - SETTLE_MS;
         List<Stats.Edge> edges = new ArrayList<>(serviceEdges(window));
-        edges.addAll(userEdges(window));
-        Targets targets = targets(window);
+        edges.addAll(userEdges(window, settled));
+        Targets targets = targets(window, settled);
         edges.addAll(targets.edges());
         // A service with no request of its own, a worker whose jobs still call a
         // database, is on the map through the edges it starts: one node per service.
@@ -2225,18 +2263,25 @@ public final class Queries {
                         Stats.Node.serviceId(rs.getString("callee"))));
     }
 
-    /** Entry spans that nothing traced started: the traffic from outside. */
-    private List<Stats.Edge> userEdges(Window window) {
+    /**
+     * Entry spans that nothing traced started: the traffic from outside. A span with no parent is
+     * that at once, and one whose parent is not stored once that parent could have landed: its
+     * caller may be a traced service whose client span is still on its way.
+     *
+     * @param settled the time a span must have ended before ({@link #SETTLE_MS})
+     */
+    private List<Stats.Edge> userEdges(Window window, long settled) {
         return sql.query("SELECT c.service AS callee, COUNT(*) AS calls,"
                         + " SUM(CASE WHEN c.error THEN 1 ELSE 0 END) AS errors,"
                         + " SUM(c.duration_ns) AS total_ns,"
                         + " PERCENTILE_DISC(0.95) WITHIN GROUP (ORDER BY c.duration_ns) AS p95_ns"
                         + " FROM span c WHERE c.start_ms BETWEEN ? AND ? AND c.entry"
                         + " AND c.kind IN ('SERVER', 'CONSUMER')"
-                        + " AND (c.parent_span_id IS NULL OR NOT EXISTS (SELECT 1 FROM span p"
-                        + " WHERE p.trace_id = c.trace_id AND p.span_id = c.parent_span_id))"
+                        + " AND (c.parent_span_id IS NULL OR (c.start_ms + c.duration_ns / 1000000 < ?"
+                        + " AND NOT EXISTS (SELECT 1 FROM span p"
+                        + " WHERE p.trace_id = c.trace_id AND p.span_id = c.parent_span_id)))"
                         + " GROUP BY c.service",
-                List.of(window.from(), window.to()), rs -> edge(rs, "user",
+                List.of(window.from(), window.to(), settled), rs -> edge(rs, "user",
                         Stats.Node.serviceId(rs.getString("callee"))));
     }
 
@@ -2267,8 +2312,16 @@ public final class Queries {
      * message a service produces and consumes itself still went through the broker, so it
      * stays a call to the destination. They are keyed by trace id and span id together, as
      * {@link Ancestry} keys a span: a span id is unique within its trace only.
+     *
+     * <p>An {@code http} or {@code rpc} span counts once it has settled, since the server span that
+     * would leave it out may still be on its way. A database has no span of its own to wait for, and
+     * a queue's consumer may run minutes later, which no wait covers, so both count at once. The end
+     * is the start and the duration, because the batch that carries a span leaves after it ends: a
+     * long call ends long after it starts.
+     *
+     * @param settled the time such a span must have ended before ({@link #SETTLE_MS})
      */
-    private Targets targets(Window window) {
+    private Targets targets(Window window, long settled) {
         Set<String> toTracedServices = new HashSet<>(sql.query(
                 "SELECT DISTINCT c.trace_id, c.parent_span_id FROM span c JOIN span p"
                         + " ON p.trace_id = c.trace_id AND p.span_id = c.parent_span_id"
@@ -2277,7 +2330,9 @@ public final class Queries {
                 List.of(window.from(), window.to()),
                 rs -> Ancestry.key(rs.getString(1), rs.getString(2))));
 
-        Map<CallerKey, Calls> byCaller = dependencyCalls(window, null, toTracedServices);
+        Map<CallerKey, Calls> byCaller = dependencyCalls(outboundSpans(window, null)
+                .and("(category NOT IN ('http', 'rpc') OR start_ms + duration_ns / 1000000 < ?)", settled),
+                toTracedServices);
         Map<TargetKey, Calls> byTarget = new LinkedHashMap<>();
         byCaller.forEach((caller, calls) ->
                 byTarget.computeIfAbsent(caller.target(), key -> new Calls()).addAll(calls));

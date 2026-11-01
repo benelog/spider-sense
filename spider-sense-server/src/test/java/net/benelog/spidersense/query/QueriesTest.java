@@ -38,6 +38,9 @@ class QueriesTest {
     private final Queries queries = new Queries(store.sql(), store.tingles(), store.services());
     private final Window window = Window.of(NOW - 60_000, NOW + 60_000);
 
+    /** A clock past the end of every span of a test, so that all of them have settled. */
+    private static final long LONG_AFTER = Long.MAX_VALUE;
+
     @AfterEach
     void close() {
         store.close();
@@ -357,7 +360,7 @@ class QueriesTest {
         decoder.ingest(Otlp.traces(Otlp.service("batch-worker"), job, query));
         flush();
 
-        Stats.ServiceMap map = queries.map(window);
+        Stats.ServiceMap map = queries.map(window, LONG_AFTER);
 
         List<String> ids = map.nodes().stream().map(Stats.Node::id).toList();
         assertThat(ids).contains("svc:batch-worker");
@@ -392,7 +395,7 @@ class QueriesTest {
         decoder.ingest(Otlp.traces(Otlp.service("spring-orders"), other, toPayments));
         flush();
 
-        Stats.ServiceMap map = queries.map(window);
+        Stats.ServiceMap map = queries.map(window, LONG_AFTER);
 
         List<String> edges = map.edges().stream().map(edge -> edge.from() + " -> " + edge.to()).toList();
         assertThat(edges).contains("svc:spring-orders -> svc:silk-bookstore");
@@ -422,7 +425,7 @@ class QueriesTest {
                         Otlp.attr("db.statement", "delete from events where at < ?"))));
         flush();
 
-        Stats.ServiceMap map = queries.map(window);
+        Stats.ServiceMap map = queries.map(window, LONG_AFTER);
 
         List<String> ids = map.nodes().stream().map(Stats.Node::id).toList();
         assertThat(ids).contains("db:postgresql:payments", "svc:batch-worker", "db:h2:worker");
@@ -454,7 +457,7 @@ class QueriesTest {
         decoder.ingest(Otlp.traces(Otlp.service("orders"), request, alias, newer, own));
         flush();
 
-        assertThat(queries.map(window).nodes()).extracting(Stats.Node::id)
+        assertThat(queries.map(window, LONG_AFTER).nodes()).extracting(Stats.Node::id)
                 .containsExactlyInAnyOrder("user", "svc:orders", "db:h2:my_management_db_7");
         assertThat(queries.dependencies("orders", window)).extracting(Stats.Dependency::target)
                 .containsExactly("h2:my_management_db_7");
@@ -512,7 +515,7 @@ class QueriesTest {
                         Otlp.attr("db.statement", "select * from items"))));
         flush();
 
-        Stats.ServiceMap map = queries.map(window);
+        Stats.ServiceMap map = queries.map(window, LONG_AFTER);
 
         assertThat(map.nodes()).extracting(Stats.Node::id)
                 .containsExactlyInAnyOrder("svc:inventory", "db:h2:inventory");
@@ -547,7 +550,7 @@ class QueriesTest {
         flush();
 
         assertThat(queries.dependencies("warehouse", window)).isEmpty();
-        Stats.ServiceMap map = queries.map(window);
+        Stats.ServiceMap map = queries.map(window, LONG_AFTER);
         assertThat(map.nodes()).extracting(Stats.Node::id).noneMatch(id -> id.startsWith("http:"));
         assertThat(map.edges()).extracting(edge -> edge.from() + " -> " + edge.to() + " " + edge.calls())
                 .containsExactly("user -> svc:warehouse 1");
@@ -586,7 +589,7 @@ class QueriesTest {
         decoder.ingest(Otlp.traces(Otlp.service("events"), publish, process));
         flush();
 
-        Stats.ServiceMap map = queries.map(window);
+        Stats.ServiceMap map = queries.map(window, LONG_AFTER);
 
         assertThat(map.nodes()).extracting(Stats.Node::id)
                 .containsExactlyInAnyOrder("svc:events", "messaging:orders");
@@ -594,6 +597,154 @@ class QueriesTest {
                 .containsExactly("svc:events -> messaging:orders 1");
         assertThat(queries.dependencies("events", window)).extracting(Stats.Dependency::target)
                 .containsExactly("orders");
+    }
+
+    private static Span.Builder httpCall(int n, long start, long durationMs) {
+        return Otlp.span(traceId(n), spanId(n), "GET", Span.SpanKind.SPAN_KIND_CLIENT, start, durationMs,
+                Otlp.attr("http.request.method", "GET"), Otlp.attr("url.full", "http://localhost:8081/books"),
+                Otlp.attr("server.address", "localhost"), Otlp.attr("server.port", 8081));
+    }
+
+    private static Span.Builder served(Span.Builder call, long start, long durationMs) {
+        return Otlp.child(call, spanId(100), "GET /books", Span.SpanKind.SPAN_KIND_SERVER, start, durationMs,
+                Otlp.attr("http.request.method", "GET"), Otlp.attr("http.route", "/books"));
+    }
+
+    private List<String> nodes(long now) {
+        return queries.map(window, now).nodes().stream().map(Stats.Node::id).toList();
+    }
+
+    private List<String> edges(long now) {
+        return queries.map(window, now).edges().stream()
+                .map(edge -> edge.from() + " -> " + edge.to() + " " + edge.calls()).toList();
+    }
+
+    /**
+     * The caller and the callee export on batches of their own, so a client span may be stored
+     * while its server span is on its way. Counted then, the call would read as one to a host nobody
+     * traces, and go again when the server span lands, and Live would lay the Map out twice.
+     */
+    @Test
+    void aCallWhoseServerSpanIsOnItsWayIsNoHostOnTheMap() {
+        Span.Builder call = httpCall(1, NOW, 40);
+        decoder.ingest(Otlp.traces(Otlp.service("orders"), call));
+        flush();
+        long ended = NOW + 40;
+
+        assertThat(nodes(ended + Queries.SETTLE_MS)).noneMatch(id -> id.startsWith("http:"));
+        assertThat(queries.dependencies("orders", window)).as("what a service called is no guess")
+                .extracting(dependency -> dependency.target() + " " + dependency.calls())
+                .containsExactly("localhost:8081 1");
+
+        decoder.ingest(Otlp.traces(Otlp.service("bookstore"), served(call, NOW + 1, 38)));
+        flush();
+
+        assertThat(edges(ended + Queries.SETTLE_MS)).containsExactly("svc:orders -> svc:bookstore 1");
+        assertThat(edges(LONG_AFTER)).containsExactly("svc:orders -> svc:bookstore 1");
+    }
+
+    /** A host nobody traces has no server span to wait for: it comes, only that much later. */
+    @Test
+    void aHostNobodyTracesIsOnTheMapOnceItsCallsHaveSettled() {
+        decoder.ingest(Otlp.traces(Otlp.service("orders"), httpCall(1, NOW, 40)));
+        flush();
+        long ended = NOW + 40;
+
+        assertThat(nodes(ended + Queries.SETTLE_MS)).noneMatch(id -> id.startsWith("http:"));
+        assertThat(nodes(ended + Queries.SETTLE_MS + 1)).contains("http:localhost:8081");
+        assertThat(edges(ended + Queries.SETTLE_MS + 1)).containsExactly("svc:orders -> http:localhost:8081 1");
+    }
+
+    /** The batch that carries a span leaves after the span ends, however long ago it started. */
+    @Test
+    void aLongCallIsAsYoungAsItsEnd() {
+        decoder.ingest(Otlp.traces(Otlp.service("orders"), httpCall(1, NOW - 30_000, 30_000)));
+        flush();
+
+        assertThat(nodes(NOW + Queries.SETTLE_MS)).noneMatch(id -> id.startsWith("http:"));
+        assertThat(nodes(NOW + Queries.SETTLE_MS + 1)).contains("http:localhost:8081");
+    }
+
+    /** An RPC call has a server span to wait for as an HTTP call has, and so waits as long. */
+    @Test
+    void anRpcCallWaitsAsAnHttpCallDoes() {
+        decoder.ingest(Otlp.traces(Otlp.service("orders"), Otlp.span(traceId(1), spanId(1), "Payments/Charge",
+                Span.SpanKind.SPAN_KIND_CLIENT, NOW, 40, Otlp.attr("rpc.system", "grpc"),
+                Otlp.attr("rpc.service", "Payments"), Otlp.attr("rpc.method", "Charge"))));
+        flush();
+        long ended = NOW + 40;
+
+        assertThat(nodes(ended + Queries.SETTLE_MS)).noneMatch(id -> id.startsWith("rpc:"));
+        assertThat(nodes(ended + Queries.SETTLE_MS + 1)).anyMatch(id -> id.startsWith("rpc:"));
+    }
+
+    /** Nothing answers a database or a broker with a span of its own, so neither waits. */
+    @Test
+    void aDatabaseAndAQueueAreOnTheMapAtOnce() {
+        Span.Builder job = Otlp.span(traceId(1), spanId(1), "archive-events", Span.SpanKind.SPAN_KIND_INTERNAL,
+                NOW, 90);
+        decoder.ingest(Otlp.traces(Otlp.service("worker"), job,
+                Otlp.child(job, spanId(2), "SELECT events", Span.SpanKind.SPAN_KIND_CLIENT, NOW + 1, 20,
+                        Otlp.attr("db.system", "h2"), Otlp.attr("db.name", "worker"),
+                        Otlp.attr("db.statement", "select count(*) from events")),
+                Otlp.child(job, spanId(3), "events publish", Span.SpanKind.SPAN_KIND_PRODUCER, NOW + 30, 20,
+                        Otlp.attr("messaging.system", "kafka"), Otlp.attr("messaging.destination.name", "events"))));
+        flush();
+
+        assertThat(nodes(NOW + 50)).contains("db:h2:worker", "messaging:events");
+    }
+
+    /**
+     * The same race the other way round: a server span stored before the client span that made
+     * the call has no parent to find, and would read as a request from outside until the client
+     * span lands. The {@code user} node would come and go with it.
+     */
+    @Test
+    void aRequestWhoseCallerIsOnItsWayIsNoTrafficFromOutside() {
+        Span.Builder call = httpCall(1, NOW, 40);
+        decoder.ingest(Otlp.traces(Otlp.service("bookstore"), served(call, NOW + 1, 38)));
+        flush();
+        long ended = NOW + 39;
+
+        assertThat(nodes(ended + Queries.SETTLE_MS)).doesNotContain("user");
+        assertThat(edges(ended + Queries.SETTLE_MS)).isEmpty();
+
+        decoder.ingest(Otlp.traces(Otlp.service("orders"), call));
+        flush();
+
+        assertThat(edges(LONG_AFTER)).containsExactly("svc:orders -> svc:bookstore 1");
+    }
+
+    /**
+     * A request that came with no trace has no caller to wait for, so it counts at once. One whose
+     * caller sends a {@code traceparent} and exports nothing comes from outside as well, once its
+     * caller could have landed.
+     */
+    @Test
+    void aRequestFromOutsideCountsAtOnceAndOneOfAnUntracedCallerOnceItHasSettled() {
+        decoder.ingest(Otlp.traces(Otlp.service("bookstore"),
+                Otlp.span(traceId(1), spanId(1), "GET /books", Span.SpanKind.SPAN_KIND_SERVER, NOW, 30,
+                        Otlp.attr("http.request.method", "GET"), Otlp.attr("http.route", "/books")),
+                served(httpCall(2, NOW, 40), NOW + 1, 38)));
+        flush();
+        long ended = NOW + 39;
+
+        assertThat(edges(NOW + 31)).containsExactly("user -> svc:bookstore 1");
+        assertThat(edges(ended + Queries.SETTLE_MS)).containsExactly("user -> svc:bookstore 1");
+        assertThat(edges(ended + Queries.SETTLE_MS + 1)).containsExactly("user -> svc:bookstore 2");
+    }
+
+    /** Past its settle time a window is what it will always be, so its answer has no moment in it. */
+    @Test
+    void aWindowThatEndedLongAgoReadsTheSameWheneverItIsAsked() {
+        Span.Builder call = httpCall(1, NOW, 40);
+        decoder.ingest(Otlp.traces(Otlp.resourceSpans(Otlp.service("orders"), call, httpCall(2, NOW + 100, 40)),
+                Otlp.resourceSpans(Otlp.service("bookstore"), served(call, NOW + 1, 38))));
+        flush();
+        long justSettled = window.to() + Queries.SETTLE_MS + 1;
+
+        assertThat(edges(justSettled)).isEqualTo(edges(LONG_AFTER)).hasSize(2);
+        assertThat(nodes(justSettled)).isEqualTo(nodes(LONG_AFTER));
     }
 
     /** A traced load generator's requests are root CLIENT spans to a host nobody traces. */
@@ -607,7 +758,7 @@ class QueriesTest {
         }
         flush();
 
-        Stats.ServiceMap map = queries.map(window);
+        Stats.ServiceMap map = queries.map(window, LONG_AFTER);
 
         assertThat(map.nodes()).extracting(Stats.Node::id)
                 .contains("svc:load-gen", "http:untraced.example:9000");

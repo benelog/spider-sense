@@ -54,7 +54,9 @@ public final class Writer implements AutoCloseable {
      */
     static final int QUEUE_RECORDS = 50_000;
 
-    private static final long FLUSH_INTERVAL_MS = 200;
+    /** How long a record waits in the queue at most, with no backlog (storage.adoc#writer). */
+    public static final long FLUSH_INTERVAL_MS = 200;
+
     private static final int FLUSH_RECORDS = 500;
 
     /**

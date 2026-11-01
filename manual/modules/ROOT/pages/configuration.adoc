@@ -161,6 +161,7 @@ Two thresholds are also read from the environment by the OpenTelemetry agent ext
 
 Both are read once, when the extension is built.
 
+[#opentelemetry-properties]
 == OpenTelemetry properties
 
 Every `otel.*` system property and `OTEL_*` environment variable of the OpenTelemetry Java agent still works as that agent documents it.
@@ -188,6 +189,7 @@ Spider Sense reads that file as the agent does: a leading `~` in its path stands
 | `otel.bsp.schedule.delay`, `otel.blrp.schedule.delay`
 | `1000`
 | A local tool should show a request within a second or two.
+The xref:pages.adoc#map[Map] waits for the other span of a call for a time reckoned from this delay, so a longer one can show a traced call as a host for a moment.
 
 | `otel.metric.export.interval`
 | `5000`

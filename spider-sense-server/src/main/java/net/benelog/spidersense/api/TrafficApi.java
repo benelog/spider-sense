@@ -221,7 +221,7 @@ public final class TrafficApi {
 
     public WebResponse map(WebRequest req) {
         Window window = params.window(req);
-        return WebResponse.json(Codecs.map(window, queries.map(window)));
+        return WebResponse.json(Codecs.map(window, queries.map(window, reports.now())));
     }
 
     public WebResponse queries(WebRequest req) {

@@ -300,7 +300,8 @@ public final class SpiderSenseAgent {
             // here would outrank them all (configuration.adoc#service-name).
             setDefault(settings, "otel.service.name", config.service());
         }
-        // A local tool should show a request within a second or two.
+        // A local tool should show a request within a second or two. The map's settle time
+        // (Queries.SETTLE_MS, in the server, which cannot read this) is reckoned from the first.
         setDefault(settings, "otel.bsp.schedule.delay", "1000");
         setDefault(settings, "otel.blrp.schedule.delay", "1000");
         setDefault(settings, "otel.metric.export.interval", "5000");
