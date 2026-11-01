@@ -118,8 +118,8 @@ test('a link a page built once carries the service, the range and Live the top b
   follow('#/services/spring-orders');
   await until(() => linkNamed('All queries'), 'the Service page');
   router.setQuery({ range: '6h' });
-  assert.equal(linkNamed('All queries').getAttribute('href'), '#/queries?range=6h&service=spring-orders', 'its own service stays');
-  assert.equal(linkNamed('All errors').getAttribute('href'), '#/errors?range=6h&service=spring-orders');
+  assert.equal(linkNamed('All queries').getAttribute('href'), '#/queries?service=spring-orders&range=6h', 'its own service stays');
+  assert.equal(linkNamed('All errors').getAttribute('href'), '#/errors?service=spring-orders&range=6h');
   router.setQuery({ range: '' });
 
   follow('#/findings');
@@ -139,6 +139,82 @@ test('a link a page built once carries the service, the range and Live the top b
   const logs = new URLSearchParams(linkNamed('Logs page').getAttribute('href').split('?')[1]);
   assert.deepEqual([logs.get('live'), logs.get('traceId'), logs.has('service')], ['1', id, false]);
   router.setQuery({ live: '' });
+  follow('#/');
+});
+
+const filter = () => document.getElementById('service-select');
+
+/** The person picks a service in the top bar; a choice that leaves the page lands as a hash change does. */
+function chooseService(service) {
+  const before = location.hash;
+  filter().value = service;
+  filter().dispatch('change');
+  if (location.hash !== before) for (const fn of listeners.hashchange) fn({});
+}
+
+const pageTitle = () => document.getElementById('page-title').textContent;
+
+test('a service page shows its service in the filter, and another choice opens that service (ui.adoc#top-bar)', async () => {
+  follow('#/services/spring-orders?service=silk-bookstore&range=1h');
+  await until(() => linkNamed('All queries'), 'the service page');
+  assert.equal(location.hash, '#/services/spring-orders?range=1h', 'a service= in the URL is dropped');
+  assert.equal(filter().value, 'spring-orders', 'and not obeyed');
+  assert.equal(pageTitle(), 'spring-orders');
+  assert.equal(navHref('/queries'), '#/queries?service=spring-orders&range=1h', 'the next page keeps what the filter shows');
+
+  router.setQuery({ range: '6h' });
+  assert.equal(location.hash, '#/services/spring-orders?range=6h', 'a change of range keeps the page');
+  assert.equal(filter().value, 'spring-orders');
+
+  chooseService('silk-bookstore');
+  assert.equal(location.hash, '#/services/silk-bookstore?range=6h');
+  await until(() => pageTitle() === 'silk-bookstore', 'the other service');
+  assert.equal(filter().value, 'silk-bookstore');
+
+  chooseService('');
+  assert.equal(location.hash, '#/services?range=6h', 'All services is the list the page belongs to');
+  await until(() => pageTitle() === 'Services', 'the list');
+  assert.equal(filter().value, '');
+  follow('#/');
+});
+
+test('an endpoint, query or error page shows its service once it has it, and the filter leads off it (ui.adoc#top-bar)', async () => {
+  const { service } = (await api.endpoints({})).endpoints[0];
+  const other = (await api.services()).services.map((s) => s.name).find((name) => name !== service);
+  const endpoint = (await api.endpoints({ service })).endpoints.find((e) => e.service === service);
+  const query = (await api.queries({ limit: 200 })).queries[0];
+  const error = (await api.errors({ limit: 200 })).errors[0];
+  const pages = [
+    { hash: '#/endpoints/' + encodeURIComponent(endpoint.endpointId), own: endpoint.service, to: (s) => '#/services/' + s, list: '#/services' },
+    { hash: '#/queries/' + query.queryId, own: query.service, to: (s) => '#/queries?service=' + s, list: '#/queries' },
+    { hash: '#/errors/' + error.errorId, own: error.service, to: (s) => '#/errors?service=' + s, list: '#/errors' },
+  ];
+  for (const { hash, own, to, list } of pages) {
+    const elsewhere = own === other ? service : other;
+    follow(hash + '?service=' + elsewhere);
+    assert.equal(location.hash, hash, 'a service= in the URL is dropped');
+    await until(() => filter().value === own, 'the page\'s own service in the filter on ' + hash);
+    assert.match(navHref('/traces'), new RegExp('service=' + own), 'the next page keeps what the filter shows');
+    chooseService(elsewhere);
+    assert.equal(location.hash, to(elsewhere), 'another service, from ' + hash);
+    follow(hash);
+    await until(() => filter().value === own, 'the page\'s own service again');
+    chooseService('');
+    assert.equal(location.hash, list, 'All services, from ' + hash);
+    await settle(40);
+  }
+  follow('#/');
+});
+
+test('a trace crosses services, so its page keeps the filter as it is (ui.adoc#top-bar)', async () => {
+  const { traceId } = (await api.traces({ limit: 1 })).traces[0];
+  follow('#/traces/' + traceId + '?service=spring-orders');
+  await until(() => main().querySelector('.waterfall, .wf, table, .trace-head'), 'the trace page');
+  assert.equal(location.hash, '#/traces/' + traceId + '?service=spring-orders');
+  assert.equal(filter().value, 'spring-orders');
+  chooseService('silk-bookstore');
+  assert.equal(location.hash, '#/traces/' + traceId + '?service=silk-bookstore', 'the choice keeps the page');
+  router.setQuery({ service: '' });
   follow('#/');
 });
 

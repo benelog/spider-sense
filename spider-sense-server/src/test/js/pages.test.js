@@ -39,7 +39,7 @@ before(async () => {
 
 /** What app.js hands a page: query() reads the hash as it is now, initialQuery as it was. */
 function pageContext(params) {
-  return { params, initialQuery: {}, query: () => router.currentRoute().query || {}, setTitle() {}, navigate() {} };
+  return { params, initialQuery: {}, query: () => router.currentRoute().query || {}, setTitle() {}, setService() {}, navigate() {} };
 }
 
 /** Renders a page, waits for its answer, and fails on a thrown error or an error box. */

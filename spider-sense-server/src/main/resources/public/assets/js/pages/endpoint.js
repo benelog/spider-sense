@@ -134,6 +134,7 @@ export function render(root, ctx) {
       layout.build();
       const e = data.endpoint || {};
       ctx.setTitle(e.name || 'Endpoint');
+      ctx.setService(e.service);
       paintHead(e);
       red.syncMode();
       red.apply(data.series || {});

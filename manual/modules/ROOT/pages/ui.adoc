@@ -176,6 +176,14 @@ Service filter::
 Selects all services, or one.
 It applies to every page that takes a `service`.
 A `service=` in the URL that names no service Spider Sense has seen stays selected, as `<name> (not seen)`, so the filter that empties the pages is in sight and can be set back to all services.
++
+A service, endpoint, query or error page belongs to one service, so the select shows that service and the page's URL names none.
+A `service=` in such a URL is dropped, not obeyed.
+An endpoint, query or error page learns its service from its answer, and until then the select keeps the service the link carried.
+The page's links carry its service, so the next page keeps what the select shows.
+Choosing another service leaves the page, since the page cannot show it: a service or endpoint page opens that service's page, and a query or error page opens the Queries or Errors page filtered by it.
+Choosing all services opens the list the page belongs to: the Services page from a service or endpoint page, and the Queries or Errors page from the others.
+A trace crosses services, so a trace page keeps the filter as any list does.
 
 Time range::
 `5m`, `15m`, `1h`, `6h`, or `all`.
@@ -304,6 +312,7 @@ A path parameter is percent-encoded in the hash and decoded once, so a service n
 A URL can therefore be shared as it is, and opens on the same view.
 A hash the page did not set itself, from a link, *Back* or *Forward*, or an edited URL, opens its view the same way, on the page already open too, so the page never keeps a filter, a sort or a metric the URL no longer names.
 A change made on the page, in the top bar or in the page's own controls, keeps the page and refreshes what it shows.
+The one exception is the service filter on a page of one service, which leaves that page (<<top-bar,The top bar>>).
 
 [#behaviour]
 == Behaviour and quality

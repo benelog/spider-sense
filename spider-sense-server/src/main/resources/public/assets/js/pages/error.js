@@ -87,6 +87,7 @@ export function render(root, ctx) {
     layout.build();
     const { pkg, name } = splitType(e.type);
     ctx.setTitle(name || 'Error');
+    ctx.setService(e.service);
     fill(head,
       h('div.row', { style: { gap: '8px' } },
         h('span.mono', { style: { fontSize: '14px' } }, h('span.muted', pkg), h('b', name)),

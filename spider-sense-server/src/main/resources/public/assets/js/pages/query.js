@@ -49,6 +49,7 @@ export function render(root, ctx) {
     loaded = { window: win, service: q.service };
     layout.build();
     ctx.setTitle((q.operation || 'Query') + (q.table ? ' ' + q.table : ''));
+    ctx.setService(q.service);
     fill(head,
       h('div.row', { style: { gap: '8px' } },
         q.system ? chip(q.system) : null,

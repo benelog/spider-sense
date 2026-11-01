@@ -27,7 +27,7 @@ async function open(error, chain) {
   router.replace('/errors/x1');
   const root = document.createElement('main');
   document.body.replaceChildren(root);
-  const instance = page.render(root, { params: { id: 'x1' }, initialQuery: {}, query: () => router.currentRoute().query || {}, setTitle() {}, navigate() {} });
+  const instance = page.render(root, { params: { id: 'x1' }, initialQuery: {}, query: () => router.currentRoute().query || {}, setTitle() {}, setService() {}, navigate() {} });
   await settle();
   return { root, instance };
 }

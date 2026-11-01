@@ -3,6 +3,7 @@
 
 The sidebar lists twelve pages, each answering one question about the window the top bar selects.
 Every one of them obeys the service filter and the time range of xref:ui.adoc#top-bar[the top bar].
+A service, endpoint, query or error page opened from them obeys the time range, and shows its own service in the filter, where choosing another service leads off it.
 The colours, the numbers and the times follow xref:ui.adoc#look-and-feel[Look and feel] and xref:ui.adoc#behaviour[Behaviour and quality].
 
 [#overview]

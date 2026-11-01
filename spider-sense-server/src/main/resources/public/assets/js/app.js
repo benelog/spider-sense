@@ -28,22 +28,33 @@ import * as logs from './pages/logs.js';
 import * as jvm from './pages/jvm.js';
 import * as metrics from './pages/metrics.js';
 
-/** The page table: the route pattern, the page module, the title, and the nav entry it lights up. */
+/**
+ * Where the service filter leads from a page of one service (ui.adoc#top-bar): that page cannot
+ * show another service, so the choice opens the service's own page, or the list it belongs to
+ * filtered by the service. No service chosen is that list unfiltered.
+ */
+const leadToService = (service) => ({ path: service ? router.detailPath('services', service) : '/services', query: {} });
+const leadToList = (path) => (service) => ({ path, query: { service } });
+
+/**
+ * The page table: the route pattern, the page module, the title, the nav entry it lights up, and
+ * `ofService` on a page that belongs to one service, which is where the service filter leads from it.
+ */
 const PAGES = [
   { pattern: '/', page: overview, title: 'Overview', nav: '/' },
   { pattern: '/findings', page: findingsPage, title: 'Findings', nav: '/findings' },
   { pattern: '/compare', page: comparePage, title: 'Compare', nav: '/compare' },
   { pattern: '/map', page: mapPage, title: 'Service map', nav: '/map' },
   { pattern: '/services', page: services, title: 'Services', nav: '/services' },
-  { pattern: '/services/:name', page: servicePage, title: 'Service', nav: '/services' },
-  { pattern: '/endpoints/:id', page: endpointPage, title: 'Endpoint', nav: '/services' },
+  { pattern: '/services/:name', page: servicePage, title: 'Service', nav: '/services', ofService: leadToService },
+  { pattern: '/endpoints/:id', page: endpointPage, title: 'Endpoint', nav: '/services', ofService: leadToService },
   { pattern: '/scatter', page: scatter, title: 'Response time scatter', nav: '/scatter' },
   { pattern: '/traces', page: traces, title: 'Traces', nav: '/traces' },
   { pattern: '/traces/:id', page: tracePage, title: 'Trace', nav: '/traces' },
   { pattern: '/queries', page: queries, title: 'Queries', nav: '/queries' },
-  { pattern: '/queries/:id', page: queryPage, title: 'Query', nav: '/queries' },
+  { pattern: '/queries/:id', page: queryPage, title: 'Query', nav: '/queries', ofService: leadToList('/queries') },
   { pattern: '/errors', page: errorsPage, title: 'Errors', nav: '/errors' },
-  { pattern: '/errors/:id', page: errorPage, title: 'Error', nav: '/errors' },
+  { pattern: '/errors/:id', page: errorPage, title: 'Error', nav: '/errors', ofService: leadToList('/errors') },
   { pattern: '/logs', page: logs, title: 'Logs', nav: '/logs' },
   { pattern: '/jvm', page: jvm, title: 'JVM', nav: '/jvm' },
   { pattern: '/metrics', page: metrics, title: 'Metrics', nav: '/metrics' },
@@ -55,6 +66,8 @@ let liveTimer = null;
 let events = null;
 // The feed's rows a tingle came for since the last reset, which is what the badge counts.
 const tingleRows = new Set();
+/** The service of the page on screen when it belongs to one, which the filter shows (ui.adoc#top-bar). */
+let ownService = '';
 
 // --- theme ---------------------------------------------------------------
 
@@ -98,7 +111,7 @@ function toggleTheme() {
 // --- top bar -------------------------------------------------------------
 
 function syncStateFromQuery(query) {
-  state.service = query.service || '';
+  state.service = ownService || query.service || '';
   state.range = router.queryParam(query, 'range', RANGES.map((r) => r.id), DEFAULT_RANGE);
   state.live = query.live === '1';
   state.chart = router.queryParam(query, 'chart', ['requests', 'load'], '');
@@ -120,6 +133,36 @@ function carryQuery() {
   const query = api.sharedQuery();
   for (const a of document.querySelectorAll('a[data-nav]')) a.setAttribute('href', router.href(a.dataset.nav, query));
   for (const a of document.querySelectorAll('a[data-carry]')) a.setAttribute('href', router.carriedHref(a.dataset.carry));
+}
+
+/**
+ * Reads the service of a page that belongs to one, whose URL names none: a `service=` there leaves
+ * the hash and is obeyed by nothing (ui.adoc#top-bar). A service page has its service in the path.
+ * The others learn it from their answer (setOwnService), and the filter keeps what the link carried until then.
+ */
+function readOwnService(current) {
+  if (!pageOf(current).ofService) { ownService = ''; return; }
+  const carried = current.query.service || '';
+  if (carried) router.setQuery({ service: '' }, { quiet: true });
+  if (current.params.name) ownService = current.params.name;
+  else if (routeChangePending) ownService = carried;
+}
+
+/** What a page calls when its answer names its service. Its links carry the service from here on. */
+function setOwnService(service) {
+  if (!service || service === ownService) return;
+  ownService = service;
+  state.service = service;
+  fillServiceSelect();
+  carryQuery();
+}
+
+/** The filter changed: a page of one service cannot show another, so the choice leaves it. */
+function chooseService(service) {
+  const lead = pageOf(router.currentRoute()).ofService;
+  if (!lead) { router.setQuery({ service }); return; }
+  const { path, query } = lead(service);
+  router.go(path, { ...api.sharedQuery(), service: '', ...query });
 }
 
 let knownServices = [];
@@ -229,11 +272,17 @@ function markNav(navKey) {
 let routeSeq = 0;
 let routeChangePending = false;
 
+/** The entry of the page table a route belongs to, empty before the first route. */
+function pageOf(current) {
+  return PAGES.find((p) => current.route && p.pattern === current.route.pattern) || {};
+}
+
 function onRoute(current, changedRoute) {
   routeChangePending = routeChangePending || changedRoute;
   // A recording has no Live: a `live=1` it is opened with goes from the hash (ui.adoc#recording).
   if (state.recording && current.query.live) { router.setQuery({ live: '' }); return; }
-  syncStateFromQuery(current.query);
+  readOwnService(current);
+  syncStateFromQuery(router.currentRoute().query);
   loadMarks();
   const status = freshStatus();
   // Under `all` the window starts at the oldest span, so the page waits for the status that
@@ -246,9 +295,7 @@ function onRoute(current, changedRoute) {
 function showRoute(current) {
   const changedRoute = routeChangePending;
   routeChangePending = false;
-  const entry = PAGES.find((p) => p.pattern === current.route.pattern);
-  if (!entry) return;
-  const { page: module, title, nav: navKey } = entry;
+  const { page: module, title, nav: navKey } = pageOf(current);
   // The tingles entry on the Overview itself keeps the page (ui.adoc#tingle-badge).
   if (active && active.module === module && active.instance.openFeed && current.query.focus === 'tingles') {
     active.instance.openFeed();
@@ -275,6 +322,7 @@ function showRoute(current) {
     initialQuery: current.query,
     query: () => router.currentRoute().query || {},
     setTitle,
+    setService: setOwnService,
     navigate: (path, query) => router.go(path, { ...api.sharedQuery(), ...query }),
     tinglesShown: resetBadge,
   };
@@ -495,7 +543,7 @@ async function boot() {
     shell.main.setAttribute('aria-busy', String(busy));
   });
   shell.themeToggle.addEventListener('click', toggleTheme);
-  shell.serviceSelect.addEventListener('change', () => router.setQuery({ service: shell.serviceSelect.value }));
+  shell.serviceSelect.addEventListener('change', () => chooseService(shell.serviceSelect.value));
   shell.rangeSelect.addEventListener('change', () => router.setQuery({ range: shell.rangeSelect.value }, { defaults: { range: DEFAULT_RANGE } }));
   shell.liveToggle.addEventListener('click', () => router.setQuery({ live: state.live ? '' : '1' }));
   shell.markBtn.addEventListener('click', openMarkDialog);
