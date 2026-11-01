@@ -54,7 +54,7 @@ export function render(root, ctx) {
   input.addEventListener('input', applyFilter);
   sortSelect.addEventListener('change', () => {
     sort = sortSelect.value;
-    router.setQuery({ sort }, { defaults: { sort: 'total' } });
+    router.setQuery({ sort }, { defaults: { sort: 'total' }, quiet: true });
     loader.load();
   });
 

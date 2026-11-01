@@ -381,6 +381,26 @@ test('a mark range reads the start of a page\'s own service, and asks again once
   }
 });
 
+test('a sort on the Queries page asks the server once (ui.adoc#accessibility)', async () => {
+  router.replace('/queries', {});
+  await until(() => document.getElementById('main').querySelector('select'), 'the sort select');
+  await quiet();
+  const select = document.getElementById('main').querySelector('select');
+  const served = globalThis.fetch;
+  const asked = [];
+  globalThis.fetch = (url, init) => { asked.push(String(url)); return served(url, init); };
+  try {
+    select.value = 'calls';
+    select.dispatch('change');
+    await until(() => asked.some((u) => u.startsWith('/api/queries?')), 'the sorted read');
+    await quiet();
+    assert.deepEqual(asked.filter((u) => u.startsWith('/api/queries?')).map((u) => new URLSearchParams(u.split('?')[1]).get('sort')), ['calls']);
+  } finally {
+    globalThis.fetch = served;
+    router.replace('/', {});
+  }
+});
+
 test('Try again after the server came back brings the foot and the service filter back with it (ui.adoc#not-answering)', async () => {
   const served = globalThis.fetch;
   const foot = () => document.getElementById('foot-mode').textContent;
