@@ -44,6 +44,8 @@ export function render(root, ctx) {
   let lastSeries = {};
   let findingsAnswered = false;
   let findingsScope = '';
+  // The tingles entry opened the page; the feed is shown once it has painted (ui.adoc#tingle-badge).
+  let feedWanted = ctx.initialQuery.focus === 'tingles';
 
   const statsRow = h('div.stat-row', h('div.stat', h('div.stat-caption', 'Loading')));
   const modeSwitch = chartModeSwitch('requests', () => paintChart(lastSeries));
@@ -64,8 +66,8 @@ export function render(root, ctx) {
     title: 'Services',
     actions: h('a.link-btn', router.link('/services'), 'All services'),
   }, servicesBody);
-  const tingleBody = h('div.tingles');
-  const tinglePanel = panel({ title: 'Tingles' }, tingleBody);
+  const tingleBody = h('div.tingles', { tabindex: -1, role: 'region', 'aria-label': 'Tingles' });
+  const tinglePanel = panel({ title: 'Tingles', class: 'tingle-panel' }, tingleBody);
 
   const layout = skeleton(root, () => [statsRow, findingsPanel, chartRow, servicesPanel, tinglePanel]);
 
@@ -210,6 +212,15 @@ export function render(root, ctx) {
       h('div.t-detail', t.detail || ''));
   }
 
+  /** Brings the feed into view with the focus on it, and only then has the shell reset its badge. */
+  function showFeed() {
+    feedWanted = false;
+    tinglePanel.scrollIntoView({ block: 'start' });
+    tingleBody.focus({ preventScroll: true });
+    router.setQuery({ focus: '' }, { quiet: true });
+    if (ctx.tinglesShown) ctx.tinglesShown();
+  }
+
   function paint(data) {
     const services = data.services || [];
     const requests = (data.totals || {}).requests || 0;
@@ -233,6 +244,7 @@ export function render(root, ctx) {
     paintServices(services);
     tingles = data.tingles || [];
     paintTingles();
+    if (feedWanted) showFeed();
   }
 
   const loader = pageLoader({ fetch: () => api.overview(), paint, body: layout });
@@ -251,6 +263,8 @@ export function render(root, ctx) {
 
   return {
     refresh: load,
+    // What the badge counts may have come since the page loaded, with Live off above all.
+    openFeed: () => { feedWanted = true; load(); },
     onTingle: (t) => {
       // With Live off the feed stays the window the page loaded, as the tiles and the chart do;
       // the shell's badge still counts the tingle (pages.adoc#overview).

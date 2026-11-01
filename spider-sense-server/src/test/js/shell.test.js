@@ -61,7 +61,7 @@ test('the sidebar\'s links carry the service, the range, Live and the chart the 
   router.setQuery({ service: 'spring-orders', range: '1h', live: '1', chart: 'load' });
   assert.equal(navHref('/traces'), '#/traces?service=spring-orders&range=1h&live=1&chart=load');
   assert.equal(document.querySelector('a.brand').getAttribute('href'), '#/?service=spring-orders&range=1h&live=1&chart=load', 'the logo too');
-  assert.equal(document.getElementById('tingle-link').getAttribute('href'), '#/?service=spring-orders&range=1h&live=1&chart=load', 'and the tingles entry');
+  assert.equal(document.getElementById('tingle-link').getAttribute('href'), '#/?service=spring-orders&range=1h&live=1&chart=load&focus=tingles', 'and the tingles entry');
   router.setQuery({ service: '', range: '', live: '', chart: '' });
   assert.equal(navHref('/traces'), '#/traces', 'a link names only what differs from the defaults');
 });
@@ -187,8 +187,73 @@ test('the tingles entry carries its name as a title and an aria-label, and the l
   stream.dispatch('tingle', { kind: 'error', at: Date.now(), service: 'spring-orders', title: 'GET /orders', detail: 'IllegalStateException', traceId: 'a1b2' });
   assert.equal(document.getElementById('tingle-badge').textContent, '1');
   assert.equal(link.getAttribute('aria-label'), 'Tingles, 1 new', 'and the count its badge shows');
+});
+
+/** The tingles entry followed, as a click on it is: its own href, which the shell keeps carrying the query. */
+function followEntry() {
+  const link = document.getElementById('tingle-link');
   link.click();
-  assert.equal(link.getAttribute('aria-label'), 'Tingles', 'which a click clears with the badge');
+  follow(link.getAttribute('href'));
+}
+
+test('the tingles entry opens the Overview at the feed from another page, and the count resets once the feed is shown (ui.adoc#tingle-badge)', async () => {
+  follow('#/errors');
+  await until(() => main().querySelector('tbody'), 'the Errors page');
+  stream.dispatch('tingle', { kind: 'error', at: Date.now(), service: 'spring-orders', title: 'GET /a', detail: '', traceId: 'a1b2' });
+  const badge = document.getElementById('tingle-badge');
+  assert.equal(badge.hidden, false);
+  const scrolled = [];
+  const scrollIntoView = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function () { scrolled.push(this); };
+  try {
+    followEntry();
+    assert.equal(badge.hidden, false, 'the click alone resets nothing');
+    await until(() => badge.hidden, 'the feed to be shown');
+    assert.equal(document.activeElement, main().querySelector('.tingles'), 'the focus is on the feed');
+    assert.deepEqual(scrolled, [main().querySelector('.tingles').parentNode], 'and its panel in view');
+    assert.equal(location.hash, '#/', 'the hash says no more than where the page is');
+  } finally {
+    Element.prototype.scrollIntoView = scrollIntoView;
+  }
+});
+
+test('the tingles entry on the Overview itself keeps the page, shows the feed again and carries the query (ui.adoc#tingle-badge)', async () => {
+  follow('#/?range=1h');
+  await until(() => main().querySelector('.tingles'), 'the Overview');
+  const page = main().children[0];
+  const shown = async () => {
+    stream.dispatch('tingle', { kind: 'error', at: Date.now(), service: 'spring-orders', title: 'GET /b', detail: '', traceId: 'a1b2' });
+    assert.equal(document.getElementById('tingle-badge').hidden, false);
+    document.activeElement = null;
+    followEntry();
+    await until(() => document.getElementById('tingle-badge').hidden, 'the feed to be shown');
+    assert.equal(document.activeElement, main().querySelector('.tingles'));
+    assert.equal(main().children[0], page, 'the page stays');
+    assert.equal(location.hash, '#/?range=1h', 'the range stays');
+  };
+  await shown();
+  await shown();
+  follow('#/');
+});
+
+test('the tingles entry leaves the count alone when the Overview cannot show the feed (ui.adoc#tingle-badge)', async () => {
+  const served = globalThis.fetch;
+  follow('#/errors');
+  await until(() => main().querySelector('tbody'), 'the Errors page');
+  await settle(80);
+  stream.dispatch('tingle', { kind: 'error', at: Date.now(), service: 'spring-orders', title: 'GET /c', detail: '', traceId: 'a1b2' });
+  globalThis.fetch = async (url, init) => (String(url).startsWith('/api/overview')
+    ? new Response('{"error":"no"}', { status: 500 }) : served(url, init));
+  try {
+    followEntry();
+    await until(() => main().querySelector('.error-box'), 'the error box');
+    await settle();
+    assert.equal(document.getElementById('tingle-badge').hidden, false);
+  } finally {
+    globalThis.fetch = served;
+    follow('#/');
+  }
+  await settle(80);
 });
 
 /** A key pressed on the page, outside any field. */

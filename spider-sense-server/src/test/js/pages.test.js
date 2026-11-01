@@ -655,6 +655,25 @@ test('two error tingles of one trace and one millisecond are two entries, in ord
   });
 });
 
+test('the Overview opened by the tingles entry shows the feed when it has painted, once (ui.adoc#tingle-badge)', async () => {
+  const page = await import(JS + 'pages/overview.js');
+  const root = document.createElement('main');
+  document.body.replaceChildren(root);
+  let shown = 0;
+  api.state.service = '';
+  document.activeElement = null;
+  const instance = page.render(root, { ...pageContext({}), initialQuery: { focus: 'tingles' }, tinglesShown: () => { shown++; } });
+  assert.equal(shown, 0, 'not before the page has painted');
+  await until(() => shown, 'the feed to be shown');
+  assert.equal(document.activeElement, root.querySelector('.tingles'));
+  document.activeElement = null;
+  instance.refresh();
+  await settle(80);
+  assert.equal(document.activeElement, null, 'a refresh takes no focus');
+  assert.equal(shown, 1);
+  instance.destroy();
+});
+
 test('the Overview shows the empty state only before anything has arrived', async () => {
   await withAnswer('/api/findings', () => ({ findings: [] }), () => withAnswer('/api/overview', (body) => ({
     ...body, totals: { requests: 0, histogram: [0, 0, 0, 0, 0] }, services: [], tingles: [],

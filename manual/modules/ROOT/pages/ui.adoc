@@ -231,6 +231,12 @@ When a `tingle` event arrives, the accent-coloured sensing arcs of the logo in t
 The arcs pulse once, not continuously: the tingle is a signal, not a decoration.
 The pulse respects a reduced-motion preference.
 
+The entry opens the Overview scrolled to the xref:pages.adoc#overview[Tingles] feed, with the focus on the feed, from any page and from the Overview itself.
+It links to `#/?focus=tingles` and carries the top bar's query, as every internal link does (<<urls,URLs>>).
+On the Overview itself the page stays and reads its window again, because what the badge counts may have come after the page loaded.
+Once the feed is in view the `focus` key leaves the hash, so a reload does not scroll the page again.
+The badge goes back to zero when the feed has been shown, not on the click, so a page that fails to load leaves the count as it was.
+
 [#dialogs]
 == Dialogs
 

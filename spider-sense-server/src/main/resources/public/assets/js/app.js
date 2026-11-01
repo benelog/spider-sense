@@ -248,6 +248,11 @@ function showRoute(current) {
   const entry = PAGES.find((p) => p.pattern === current.route.pattern);
   if (!entry) return;
   const { page: module, title, nav: navKey } = entry;
+  // The tingles entry on the Overview itself keeps the page (ui.adoc#tingle-badge).
+  if (active && active.module === module && active.instance.openFeed && current.query.focus === 'tingles') {
+    active.instance.openFeed();
+    return;
+  }
   if (!changedRoute && active && active.module === module) {
     refreshPage();
     return;
@@ -270,6 +275,7 @@ function showRoute(current) {
     query: () => router.currentRoute().query || {},
     setTitle,
     navigate: (path, query) => router.go(path, { ...api.sharedQuery(), ...query }),
+    tinglesShown: resetBadge,
   };
   let instance = null;
   try {
@@ -346,8 +352,7 @@ function clearDataDialog() {
             return;
           }
           await api.refreshStatus().then(paintFoot).catch(() => {});
-          tingleCount = 0;
-          updateBadge();
+          resetBadge();
           router.reload();
           ui.toast('Data cleared');
         },
@@ -364,6 +369,11 @@ function updateBadge() {
   shell.tingleBadge.textContent = shown;
   // The entry's aria-label stands in for its text, the badge's included, so it says the count too (ui.adoc#layout).
   document.getElementById('tingle-link').setAttribute('aria-label', tingleCount ? 'Tingles, ' + shown + ' new' : 'Tingles');
+}
+
+function resetBadge() {
+  tingleCount = 0;
+  updateBadge();
 }
 
 function pulse() {
@@ -489,7 +499,8 @@ async function boot() {
   shell.markBtn.addEventListener('click', openMarkDialog);
   document.getElementById('send-data-btn').addEventListener('click', sendDataDialog);
   document.getElementById('clear-data-btn').addEventListener('click', clearDataDialog);
-  document.getElementById('tingle-link').addEventListener('click', () => { tingleCount = 0; updateBadge(); });
+  // The drawer closes on the entry too, which sits under the nav, so the feed is what shows.
+  document.getElementById('tingle-link').addEventListener('click', () => setNav(false));
   shell.menuBtn.addEventListener('click', () => setNav(!document.body.classList.contains('nav-open')));
   shell.scrim.addEventListener('click', () => setNav(false));
   shell.nav.addEventListener('click', () => setNav(false));
