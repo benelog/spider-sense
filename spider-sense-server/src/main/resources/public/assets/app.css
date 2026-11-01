@@ -995,6 +995,14 @@ kbd {
 .table-fit td.wide > .row > .cell-ellipsis { min-width: 0; }
 .table-fit td.wide > .row > .chip { flex: none; }
 .table-fit td:not(.wide) > .row > .chip:not(.chip-dot) { display: inline-block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+/* A wrap that scrolls is the scroll container its header sticks to, and it never scrolls down,
+   so a header sticks to the page only in a wrap that clips: a table that fits. A table that
+   scrolls sideways keeps top: 0, since a top bar's height there would push the header down its
+   own rows. A collapsed border stays with the table, so the line under a stuck header is a shadow. */
+.table-sticky { overflow-x: clip; }
+.table-sticky > .table th { top: var(--top); border-bottom: 0; box-shadow: inset 0 -1px 0 var(--line); }
+/* What the keyboard reaches stops clear of the top bar and of a stuck header. */
+html { scroll-padding-top: calc(var(--top) + 40px); }
 .op-table { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* The line under code frames none of which resolved (pages.adoc#code-frames). */

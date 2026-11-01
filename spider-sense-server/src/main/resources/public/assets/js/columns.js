@@ -88,13 +88,17 @@ export function countColumn(key, label, width = '72px', extra = {}) {
 /**
  * Makes a list table fit its panel (ui.adoc#narrow-screens): the columns keep their widths, the
  * wide one takes the rest and cuts its text, but never gets less than `wideMin`, below which
- * the table scrolls sideways instead. Returns the table's wrap.
+ * the table scrolls sideways instead. While it fits, `table-sticky` lets its header stick under
+ * the top bar: a window or a drawer can take that width away at any time. Returns the table's wrap.
  */
 export function fitTable(node, columns, wideMin = 200) {
-  const fixed = columns.reduce((sum, col) => sum + (parseFloat(col.width) || 0), 0);
+  const needs = columns.reduce((sum, col) => sum + (parseFloat(col.width) || 0), 0) + wideMin;
   node.classList.add('table-fit');
   const t = node.querySelector('table');
-  if (t) t.style.minWidth = fixed + wideMin + 'px';
+  if (t) t.style.minWidth = needs + 'px';
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => node.classList.toggle('table-sticky', needs <= node.clientWidth)).observe(node);
+  }
   return node;
 }
 

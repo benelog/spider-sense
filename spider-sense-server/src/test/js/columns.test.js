@@ -79,6 +79,33 @@ test('fitTable fixes the layout and keeps the wide column at least its minimum (
   assert.equal(wrap.querySelector('table').style.minWidth, '324px');
 });
 
+test('a table sticks its header only while it fits, and lets go when its panel narrows (ui.adoc#narrow-screens)', () => {
+  const observed = [];
+  globalThis.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { observed.push({ target, resize: this.callback }); }
+  };
+  try {
+    const wrap = document.createElement('div');
+    wrap.appendChild(document.createElement('table'));
+    const columns = [statementColumn(), durationColumn('avgMs', 'avg', '70px'), countColumn('calls', 'Calls', '54px')];
+    fitTable(wrap, columns, 200);
+    assert.equal(observed.length, 1);
+    assert.equal(observed[0].target, wrap);
+    const resizeTo = (width) => {
+      Object.defineProperty(wrap, 'clientWidth', { value: width, configurable: true });
+      observed[0].resize();
+      return wrap.classList.contains('table-sticky');
+    };
+    assert.equal(resizeTo(800), true, 'it needs 324 px');
+    assert.equal(resizeTo(324), true, 'it fits to the pixel');
+    assert.equal(resizeTo(323), false, 'one pixel less and it scrolls sideways, so it may not clip');
+    assert.equal(resizeTo(800), true, 'a wider panel gives the header back');
+  } finally {
+    delete globalThis.ResizeObserver;
+  }
+});
+
 test('endpointCell links an endpoint with a page and leaves the others plain (api.adoc#callers)', () => {
   const linked = endpointCell('GET /orders/{id}', 'abc123');
   assert.equal(linked.tagName, 'A');

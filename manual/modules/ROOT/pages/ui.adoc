@@ -360,6 +360,10 @@ A trace table holds the service chips in that column too, so it scrolls below 32
 The endpoint, query and error pages each name their one service in the header, so a table there has no Service column.
 A trace row on them gives chips only for the other services in the trace.
 A table that scrolls sideways fades at the edge there is more of, and the fade goes once that edge is reached.
+A table that fits its panel keeps its header in view on a long page, stuck under the top bar.
+A row the keyboard reaches scrolls clear of both.
+A table that scrolls sideways, in a narrower window or beside an open drawer, does not: its header leaves with the page.
+The two swap as the panel's width changes.
 
 [#accessibility]
 === Accessibility
