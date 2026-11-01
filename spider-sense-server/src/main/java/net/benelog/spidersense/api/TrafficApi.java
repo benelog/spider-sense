@@ -128,8 +128,8 @@ public final class TrafficApi {
                 .put("queries", Codecs.queries(calledFrom(window, endpoint)))
                 .put("errors", Codecs.errorGroups(failedIn(window, endpoint)))
                 .put("traces", Codecs.matchedTraces(slowest))
-                .put("recent", Codecs.traceSummaries(queries.tracesContaining(window,
-                        Queries.SpanMatch.endpoint(endpointId), DETAIL_TRACES, Queries.TraceOrder.NEWEST)))
+                .put("recent", Codecs.traceSummaries(queries.withRootSummaries(queries.tracesContaining(window,
+                        Queries.SpanMatch.endpoint(endpointId), DETAIL_TRACES, Queries.TraceOrder.NEWEST))))
                 .put("breakdown", breakdown));
     }
 
@@ -280,8 +280,8 @@ public final class TrafficApi {
                 .put("series", Json.object()
                         .put("t", Codecs.longs(buckets.t()))
                         .put("count", Codecs.longs(buckets.requests())))
-                .put("traces", Codecs.traceSummaries(queries.tracesContaining(window,
-                        Queries.SpanMatch.error(errorId), DETAIL_TRACES, Queries.TraceOrder.NEWEST))));
+                .put("traces", Codecs.traceSummaries(queries.withRootSummaries(queries.tracesContaining(window,
+                        Queries.SpanMatch.error(errorId), DETAIL_TRACES, Queries.TraceOrder.NEWEST)))));
     }
 
     /**

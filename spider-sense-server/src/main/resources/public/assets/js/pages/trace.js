@@ -107,7 +107,8 @@ export function render(root, ctx) {
     fill(head,
       h('div', { style: { display: 'grid', gap: '4px', minWidth: '0' } },
         h('div.row', { style: { gap: '8px' } },
-          h('b', { style: { fontSize: '15px' } }, rootSpan.name || 'Trace'),
+          // A client span's summary holds its URL, which has nowhere to break.
+          h('b', { style: { fontSize: '15px', overflowWrap: 'anywhere' } }, summaryOf(rootSpan) || 'Trace'),
           (data.services || []).map((s) => serviceChip(s))),
         h('div.row', { style: { gap: '14px' } },
           idButton(data.traceId || traceId, 'Copy trace id'),
@@ -411,7 +412,7 @@ export function render(root, ctx) {
     const focused = live && document.activeElement && bodyBox.contains(document.activeElement)
       ? document.activeElement.closest('[data-key]') : null;
     layout.build();
-    ctx.setTitle(((data.spans || [])[0] || {}).name || 'Trace');
+    ctx.setTitle(summaryOf((data.spans || [])[0] || {}) || 'Trace');
     paintHead();
     paintBody();
     paintLogs();

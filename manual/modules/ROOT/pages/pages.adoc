@@ -361,7 +361,9 @@ The URL keeps the value as typed.
 An endpoint belongs to one service, so a change of the top bar's service clears the endpoint, from the URL as well.
 An endpoint the window holds no call of stays chosen, as `<name> (not seen)`, so the select names the filter the URL and the list apply.
 Enter applies the query, and so does a 400 ms pause in typing.
-The table gives the time, the root name in bold with the service chips, the duration with a bar proportional to the slowest row and coloured by slow or error, the span count, the DB calls, the status code, and the error and slow markers.
+The table gives the time, the root span's summary in bold (`rootSummary`, xref:api.adoc#trace-summary[TraceSummary]), the service chips on the same line, the duration with a bar proportional to the slowest row and coloured by slow or error, the span count, the DB calls, the status code, and the error and slow markers.
+A trace with no `rootSummary` shows its root name.
+A long summary is cut to leave the chips room, down to 12 em, and under that the chips take a line of their own, so a row is one line wherever the column has the room.
 The rows are newest first, with *Load more* under the table, which pages with the last row's `before` and `beforeId`.
 With Live on the newest page lands on top, and the rows *Load more* fetched stay under it until they leave the window; only a change of filter, service or range starts the list over from the newest page.
 Under *By request* a trace may start before the window and still be listed for a request that starts in it, so a row leaves only when its whole trace ended before the window.
@@ -372,7 +374,7 @@ A filter or a window that matches nothing leaves the table, with one row that sa
 [#trace-header]
 === The header
 
-A trace opens with its root name, the trace id in monospace (click it to copy), the start time, the total duration, the services, the span count and the error count.
+A trace opens with its root span's summary, which is the page's title too, the trace id in monospace (click it to copy), the start time, the total duration, the services, the span count and the error count.
 The buttons are the *Waterfall* / *Profile* toggle, *Export* (`/api/export?traceId=`), and a log count that jumps to the log records.
 With Live on the page refetches the trace and repaints it when spans or logs arrived since, because a trace's spans come in several exports and from several services, so a trace opened from a fresh tingle completes on screen.
 The collapsed spans, the selected span and its drawer stay.

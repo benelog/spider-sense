@@ -652,6 +652,43 @@ class QueriesTest {
         assertThat(trace.slow()).isFalse();
     }
 
+    /** OpenTelemetry names a client span by its method alone: the summary says where the call went. */
+    @Test
+    void aListedTraceCarriesItsRootSpansSummaryBesideItsName() {
+        decoder.ingest(Otlp.traces(Otlp.service("load-gen"),
+                Otlp.span(traceId(1), spanId(1), "GET", Span.SpanKind.SPAN_KIND_CLIENT, NOW, 5,
+                        Otlp.attr("http.request.method", "GET"), Otlp.attr("http.response.status_code", 200),
+                        Otlp.attr("url.full", "http://localhost:8083/items/SKU-1"))));
+        flush();
+        String summary = "GET http://localhost:8083/items/SKU-1 → 200";
+        Queries.SpanMatch endpoint = Queries.SpanMatch.endpoint(Ids.endpointId("load-gen", "GET"));
+
+        Stats.TraceSummary listed = queries.traces(filterWithQuery(null)).get(0);
+        assertThat(listed.rootName()).isEqualTo("GET");
+        assertThat(listed.rootSummary()).isEqualTo(summary);
+        assertThat(queries.slowestContaining(window, endpoint, 5))
+                .extracting(matched -> matched.trace().rootSummary()).containsExactly(summary);
+        List<Stats.TraceSummary> newest = queries.tracesContaining(window, endpoint, 5, Queries.TraceOrder.NEWEST);
+        assertThat(newest).extracting(Stats.TraceSummary::rootSummary)
+                .as("a finding's evidence names a trace and reads no span for it").containsOnlyNulls();
+        assertThat(queries.withRootSummaries(newest)).extracting(Stats.TraceSummary::rootSummary)
+                .containsExactly(summary);
+    }
+
+    @Test
+    void aListedTraceWhoseRootSpanIsNotStoredHasNoSummary() {
+        Span.Builder root = Otlp.span(traceId(1), spanId(1), "GET /orders", Span.SpanKind.SPAN_KIND_SERVER, NOW, 5);
+        decoder.ingest(Otlp.traces(Otlp.service("orders"), root,
+                Otlp.child(root, spanId(2), "work", Span.SpanKind.SPAN_KIND_INTERNAL, NOW + 1, 1)));
+        flush();
+        store.sql().update("DELETE FROM span WHERE span_id = ?", List.of(spanId(1)));
+
+        Stats.TraceSummary listed = queries.traces(filterWithQuery(null)).get(0);
+
+        assertThat(listed.rootName()).isEqualTo("GET /orders");
+        assertThat(listed.rootSummary()).isNull();
+    }
+
     @Test
     void theFreeTextSearchLooksInSpanNamesAndAttributeValues() {
         decoder.ingest(Otlp.traces(Otlp.service("orders"),

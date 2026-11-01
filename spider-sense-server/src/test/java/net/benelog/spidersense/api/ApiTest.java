@@ -282,6 +282,7 @@ class ApiTest {
             }
             assertThat(summary).isNotNull();
             assertThat(summary.getString("rootName")).isEqualTo("GET /orders/{id}");
+            assertThat(summary.getString("rootSummary")).isEqualTo("GET /orders/{id} → 200");
             assertThat(summary.getString("rootService")).isEqualTo("spring-orders");
             assertThat(summary.getString("rootKind")).isEqualTo("SERVER");
             assertThat(summary.getLong("spanCount")).isEqualTo(2);
@@ -389,6 +390,11 @@ class ApiTest {
             assertThat(endpointDetail.getObject("endpoint").getString("endpointId"))
                     .isEqualTo(endpoint.getString("endpointId"));
             assertThat(endpointDetail.has("recent")).isTrue();
+            // Every list of traces gives the root span's summary, the ones a group's page reads too.
+            assertThat(endpointDetail.getArray("traces").get(0).asObject().getString("rootSummary"))
+                    .startsWith(endpoint.getString("name") + " → ");
+            assertThat(endpointDetail.getArray("recent").get(0).asObject().getString("rootSummary"))
+                    .startsWith(endpoint.getString("name") + " → ");
 
             JsonObject queries = json(client.get("/api/queries" + windowQuery()));
             JsonObject query = queries.getArray("queries").get(0).asObject();
@@ -403,8 +409,10 @@ class ApiTest {
             // The caller links to the endpoint page (api.adoc#callers).
             assertThat(query.getArray("callers").get(0).asObject().getString("endpointId"))
                     .isEqualTo(Ids.endpointId("spring-orders", "GET /orders/{id}"));
-            assertThat(json(client.get("/api/queries/" + query.getString("queryId") + windowQuery()))
-                    .getObject("series").has("calls")).isTrue();
+            JsonObject queryDetail = json(client.get("/api/queries/" + query.getString("queryId") + windowQuery()));
+            assertThat(queryDetail.getObject("series").has("calls")).isTrue();
+            assertThat(queryDetail.getArray("traces").get(0).asObject().getString("rootSummary"))
+                    .isEqualTo("GET /orders/{id} → 200");
 
             JsonObject errors = json(client.get("/api/errors" + windowQuery()));
             JsonObject error = errors.getArray("errors").get(0).asObject();
@@ -415,6 +423,8 @@ class ApiTest {
             JsonObject errorDetail =
                     json(client.get("/api/errors/" + error.getString("errorId") + windowQuery()));
             assertThat(errorDetail.getObject("series").has("count")).isTrue();
+            assertThat(errorDetail.getArray("traces").get(0).asObject().getString("rootSummary"))
+                    .isEqualTo("POST /orders/{id}/ship → 500");
             JsonObject place = errorDetail.getObject("error").getArray("endpoints").get(0).asObject();
             assertThat(place.getString("name")).isEqualTo("POST /orders/{id}/ship");
             assertThat(place.getString("endpointId"))

@@ -6,6 +6,7 @@ import * as api from './api.js';
 import * as router from './router.js';
 import { h, table, icon, chip, stat, serviceChip, statusChip, durationBar } from './ui.js';
 import { chartBox } from './charts.js';
+import { fitTable } from './columns.js';
 import { chartModeSwitch, throughputSpec } from './throughput.js';
 import { apdexClass, ERROR_RATE_BAD, DEFAULT_SLOW_REQUEST_MS } from './buckets.js';
 import { dur, count, rate, pct, apdex, time, bothTimes, shortId, ifRequests } from './format.js';
@@ -28,11 +29,16 @@ export function traceTable(rows, opts = {}) {
     { key: 'start', label: 'Time', sortable: false, width: '88px', render: (r) => h('span.mono', { title: bothTimes(r.start) }, time(r.start)) },
     {
       key: 'rootName', label: 'Root', sortable: false, cls: 'wide',
-      render: (r) => h('div',
-        h('div.cell-ellipsis', { title: r.rootName }, h('b', r.rootName)),
-        h('div.row', { style: { gap: '4px', marginTop: '2px' } },
-          (r.services || []).slice(0, 3).map((s) => serviceChip(s)),
-          (r.services || []).length > 3 ? h('span.muted', '+' + ((r.services || []).length - 3)) : null)),
+      render: (r) => {
+        // The name alone is all a trace recorded before `rootSummary` carries.
+        const name = r.rootSummary || r.rootName;
+        const services = r.services || [];
+        return h('div.trace-root',
+          h('b.cell-ellipsis', { title: name }, name),
+          h('div.row', { style: { gap: '4px' } },
+            services.slice(0, 3).map((s) => serviceChip(s)),
+            services.length > 3 ? h('span.muted', '+' + (services.length - 3)) : null));
+      },
     },
     match ? {
       key: 'matchMs', label: match.label, align: 'right', sortable: false, width: '110px',
@@ -67,7 +73,9 @@ export function traceTable(rows, opts = {}) {
     onRowClick: opts.onRowClick || ((r) => router.openDetail('traces', r.traceId)),
     empty: opts.empty || 'No trace matches this window and filter.',
   };
-  const node = table(columns, { rows, ...rowOpts });
+  // The Root column takes what the others leave, since a summary with a URL needs it beside its
+  // chips, and keeps the 320 px a wide column has in a table that does not fit.
+  const node = fitTable(table(columns, { rows, ...rowOpts }), columns, 320);
   /** Replace the rows in place: scroll position and the sort header survive. */
   const setRows = node.setRows;
   node.setRows = (nextRows) => { rescale(nextRows); return setRows(nextRows); };

@@ -299,10 +299,15 @@ With `before` alone, it holds the traces that start strictly before it.
 [source,json]
 ----
 { "traceId": "…", "start": 1758000000000, "durationMs": 152.3,
-  "rootName": "GET /orders/{id}", "rootService": "spring-orders", "rootKind": "SERVER",
+  "rootName": "GET /orders/{id}", "rootSummary": "GET /orders/{id} → 200" | null, "rootService": "spring-orders", "rootKind": "SERVER",
   "services": ["spring-orders", "silk-bookstore"], "spanCount": 14, "errorCount": 0, "dbCount": 6, "httpStatus": 200,
   "slow": true, "error": false }
 ----
+
+`rootSummary` is the root span's `summary` (<<span,Span>>), and `null` when the root span is not stored.
+`rootName` is the root's endpoint name, or its span name when it has none.
+OpenTelemetry names an HTTP client span by its method alone, so a trace that starts in a client has the `rootName` `GET` and the `rootSummary` `GET http://localhost:8083/items/SKU-58 → 200`.
+A `TraceSummary` carries `rootSummary` in every JSON answer, and the text renderings keep `rootName`.
 
 [#trace]
 === One trace

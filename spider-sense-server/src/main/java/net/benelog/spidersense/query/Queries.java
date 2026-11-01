@@ -950,9 +950,42 @@ public final class Queries {
 
     public List<Stats.TraceSummary> traces(TraceFilter filter) {
         Where where = traceWhere(filter, true);
-        return sql.query("SELECT * FROM trace t WHERE " + where.sql()
+        return withRootSummaries(sql.query("SELECT * FROM trace t WHERE " + where.sql()
                 + " ORDER BY t.start_ms DESC, t.trace_id DESC LIMIT " + Math.max(1, filter.limit()),
-                where.params(), Rows::trace);
+                where.params(), Rows::trace));
+    }
+
+    /**
+     * The same traces, each with its root span's summary, which an answer that shows a trace
+     * needs and a finding that only names it does not.
+     *
+     * <p>A summary is made from the span's attributes, and the {@code trace} row holds none, so
+     * it is read after the list is cut: a join in the list itself would seek the root span of
+     * every trace the window holds to keep one page of them (storage.adoc#reads).
+     */
+    public List<Stats.TraceSummary> withRootSummaries(List<Stats.TraceSummary> traces) {
+        Map<String, String> summaries = rootSummaries(traces);
+        List<Stats.TraceSummary> summarised = new ArrayList<>(traces.size());
+        for (Stats.TraceSummary trace : traces) {
+            summarised.add(trace.withRootSummary(summaries.get(trace.traceId())));
+        }
+        return summarised;
+    }
+
+    /** The summary of each trace's root span, by trace id, leaving out a root span not stored. */
+    private Map<String, String> rootSummaries(List<Stats.TraceSummary> traces) {
+        Map<String, String> summaries = new HashMap<>();
+        for (List<Stats.TraceSummary> chunk : Sql.chunks(traces)) {
+            List<Object> ids = new ArrayList<>(chunk.size());
+            chunk.forEach(trace -> ids.add(trace.traceId()));
+            sql.forEach("SELECT s.* FROM trace t JOIN span s ON s.trace_id = t.trace_id"
+                    + " AND s.span_id = t.root_span_id WHERE t.trace_id IN ("
+                    + Sql.placeholders(ids.size()) + ")", ids, rs -> {
+                        SpanRecord root = Rows.span(rs);
+                        summaries.put(root.traceId(), root.summary());
+                    });
+        }
+        return summaries;
     }
 
     public long traceTotal(TraceFilter filter) {
@@ -1177,7 +1210,7 @@ public final class Queries {
             TraceOrder order) {
         if (order == TraceOrder.SLOWEST) {
             List<Stats.TraceSummary> traces = new ArrayList<>();
-            for (MatchedTrace matched : slowestContaining(window, match, limit)) {
+            for (MatchedTrace matched : slowestMatching(window, match, limit)) {
                 traces.add(matched.trace());
             }
             return traces;
@@ -1210,9 +1243,21 @@ public final class Queries {
     /**
      * The traces of the window that contain a span the match names, slowest first by the
      * slowest matching span each holds, with that span's duration: the order of
-     * {@link TraceOrder#SLOWEST}.
+     * {@link TraceOrder#SLOWEST}, each trace with its root span's summary.
      */
     public List<MatchedTrace> slowestContaining(Window window, SpanMatch match, int limit) {
+        List<MatchedTrace> slowest = slowestMatching(window, match, limit);
+        List<Stats.TraceSummary> traces = new ArrayList<>(slowest.size());
+        slowest.forEach(matched -> traces.add(matched.trace()));
+        List<Stats.TraceSummary> summarised = withRootSummaries(traces);
+        List<MatchedTrace> matched = new ArrayList<>(slowest.size());
+        for (int i = 0; i < slowest.size(); i++) {
+            matched.add(new MatchedTrace(summarised.get(i), slowest.get(i).matchMs()));
+        }
+        return matched;
+    }
+
+    private List<MatchedTrace> slowestMatching(Window window, SpanMatch match, int limit) {
         List<Object> params = new ArrayList<>(match.params);
         params.add(window.from());
         params.add(window.to());

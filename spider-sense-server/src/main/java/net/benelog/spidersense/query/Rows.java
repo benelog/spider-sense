@@ -50,6 +50,7 @@ final class Rows {
                 start,
                 ms(rs, "duration_ns"),
                 rs.getString("root_name"),
+                null,
                 rs.getString("root_service"),
                 rs.getString("root_kind"),
                 AttrJson.decodeStrings(rs.getString("services")),

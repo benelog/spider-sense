@@ -369,6 +369,7 @@ function makeTrace(at) {
     end: root.start + Math.round(total),
     durationMs: root.durationMs,
     rootName: ep.name,
+    rootSummary: root.summary,
     rootService: ep.service,
     rootKind: 'SERVER',
     services,

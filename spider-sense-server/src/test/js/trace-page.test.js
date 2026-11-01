@@ -31,6 +31,9 @@ before(async () => {
 // Near the epoch, so a start in nanoseconds is exact in a double and the offsets come out whole.
 const T0 = 1_000_000;
 
+/** What the open page last set as its title. */
+let pageTitle = '';
+
 /** A span `at` ms into the trace, lasting `ms`. */
 function span(spanId, parentSpanId, at, ms, extra = {}) {
   return {
@@ -47,7 +50,7 @@ async function open(id, durationMs, spans, query = {}, logs = []) {
   router.replace('/traces/' + id, query);
   const root = document.createElement('main');
   document.body.replaceChildren(root);
-  const instance = page.render(root, { params: { id }, initialQuery: {}, query: () => router.currentRoute().query || {}, setTitle() {}, navigate() {} });
+  const instance = page.render(root, { params: { id }, initialQuery: {}, query: () => router.currentRoute().query || {}, setTitle(text) { pageTitle = text; }, navigate() {} });
   await settle();
   return { root, instance };
 }
@@ -79,6 +82,25 @@ test('the header counts one span, one error and one log in the singular', async 
   const counts = root.querySelector('.trace-head').querySelectorAll('span, a').map((e) => e.textContent).filter((t) => /^\d+ \w+$/.test(t));
   assert.deepEqual(counts, ['1 span', '1 error', '1 log']);
   instance.destroy();
+});
+
+test('a trace rooted in a client span reads its root\'s summary in the header and the title, not a bare method', async () => {
+  const summary = 'GET http://localhost:8083/items/SKU-000058 → 200';
+  const { root, instance } = await open('client', 4, [span('root', null, 0, 4, { name: 'GET', kind: 'CLIENT', category: 'http', summary })]);
+  assert.equal(root.querySelector('.trace-head').querySelector('b').textContent, summary);
+  assert.equal(pageTitle, summary);
+  instance.destroy();
+});
+
+test('a root span with no summary reads its name, and a trace with no span reads Trace', async () => {
+  const { root, instance } = await open('named', 4, [span('root', null, 0, 4, { name: 'nightly', summary: undefined })]);
+  assert.equal(root.querySelector('.trace-head').querySelector('b').textContent, 'nightly');
+  assert.equal(pageTitle, 'nightly');
+  instance.destroy();
+  const empty = await open('empty', 0, []);
+  assert.equal(empty.root.querySelector('.trace-head').querySelector('b').textContent, 'Trace');
+  assert.equal(pageTitle, 'Trace');
+  empty.instance.destroy();
 });
 
 test('a hot step keeps its slow or error tint, and a slow step has a turtle besides', async () => {

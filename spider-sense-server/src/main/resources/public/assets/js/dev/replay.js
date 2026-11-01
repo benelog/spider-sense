@@ -190,12 +190,13 @@ function traceWhere(params, paging) {
   return where.join(' AND ');
 }
 
-function traceSummary(r) {
+function traceSummary(r, summaries) {
   return {
     traceId: r.trace_id,
     start: num(r.start_ms),
     durationMs: num(r.duration_ns) / 1e6,
     rootName: r.root_name,
+    rootSummary: summaries.get(r.trace_id) || null,
     rootService: r.root_service,
     rootKind: r.root_kind,
     services: json(r.services, []),
@@ -208,12 +209,31 @@ function traceSummary(r) {
   };
 }
 
+/**
+ * The summary of each listed trace's root span, by trace id: `trace` holds none, so they are read
+ * after the list is cut, as the API reads them. A list without them still reads, by the root name.
+ */
+async function rootSummaries(rows) {
+  const roots = new Map(rows.filter((r) => r.root_span_id).map((r) => [r.trace_id, r.root_span_id]));
+  if (!roots.size) return new Map();
+  const list = (values) => [...values].map(lit).join(', ');
+  try {
+    const spans = await sql('SELECT trace_id, span_id, name, kind, category, http_status, db_operation, db_table, db_statement, attributes FROM span'
+      + ' WHERE trace_id IN (' + list(roots.keys()) + ') AND span_id IN (' + list(roots.values()) + ')');
+    return new Map(spans.filter((r) => roots.get(r.trace_id) === r.span_id).map((r) => [r.trace_id, summary(r)]));
+  } catch (e) {
+    console.warn('[demo] root summaries: ' + e.message);
+    return new Map();
+  }
+}
+
 async function traces(params) {
   const [rows, count] = await Promise.all([
     sql('SELECT * FROM trace t WHERE ' + traceWhere(params, true) + ' ORDER BY t.start_ms DESC, t.trace_id DESC LIMIT ' + limitOf(params, 50)),
     sql('SELECT COUNT(*) AS n FROM trace t WHERE ' + traceWhere(params, false)),
   ]);
-  return { traces: rows.map(traceSummary), total: num(count[0] && count[0].n) || 0, window: windowOf(params) };
+  const summaries = await rootSummaries(rows);
+  return { traces: rows.map((r) => traceSummary(r, summaries)), total: num(count[0] && count[0].n) || 0, window: windowOf(params) };
 }
 
 /** SpanRecord.summary: the one line the waterfall shows. */

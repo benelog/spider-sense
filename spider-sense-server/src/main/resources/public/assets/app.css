@@ -724,6 +724,9 @@ a.hist-link:hover .hist-label { color: var(--text); }
 .trace-head .th-item { display: grid; }
 .trace-head .th-item .k { font-size: 10.5px; color: var(--text-muted); }
 .trace-head .th-item .v { font-size: 13px; }
+/* A long name gives way to the chips down to 12em, under which the chips take a line of their own. */
+.trace-root { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.trace-root > .cell-ellipsis { flex: 1 1 12em; max-width: max-content; }
 
 /* ---------- logs ---------- */
 

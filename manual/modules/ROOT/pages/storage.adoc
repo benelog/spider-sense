@@ -327,6 +327,7 @@ Every API answer is one or a few SQL statements over the window:
 
 * Lists (`trace`, `log`, `tingle`, scatter points): `WHERE start_ms BETWEEN ? AND ?` with the filters as further predicates, then `ORDER BY start_ms DESC LIMIT ?`.
 The trace list breaks a tie inside one millisecond by `trace_id`, and the log list by `id`, so the `before` and `beforeId` cursor of xref:api.adoc#ordering[Ordering and sorting] pages without a gap.
+A span's `summary` is made from its attributes and `trace` holds none, so the root spans of a list that shows its traces are read after the list is cut: `SELECT s.* FROM trace t JOIN span s ON s.trace_id = t.trace_id AND s.span_id = t.root_span_id WHERE t.trace_id IN (…)`, a seek for each row of the page rather than one for each trace of the window.
 * Aggregations (services, endpoints, queries, errors): `GROUP BY` over `span` with `COUNT(*)`, `SUM(...)`, `MAX(...)` and `PERCENTILE_DISC(0.5|0.95|0.99) WITHIN GROUP (ORDER BY duration_ns)`, which H2 2.x supports.
 H2's `PERCENTILE_DISC` is one of the durations, the one at position `f · (n − 1)` from zero rounded half down, rather than the SQL standard's nearest rank: the p95 of eleven calls is the tenth.
 The percentiles read row by row in Java (the dependencies, the map's dependency nodes and edges, `slow-external`, the N+1 median) use the same definition, so two answers over the same calls give the same p95.

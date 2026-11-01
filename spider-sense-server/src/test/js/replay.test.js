@@ -20,6 +20,9 @@ const spanRows = [
   spanRow('0000000000000001', null, { endpoint_id: 'e00000000001', error_id: 'x00000000001', error: '1' }),
   spanRow('0000000000000002', '0000000000000001', { query_id: 'q00000000001', category: 'db', db_operation: 'SELECT', db_table: 'book' }),
 ];
+let traceRows = [];
+let rootRows = [];
+let rootsDown = false;
 
 globalThis.fetch = async (input) => {
   const url = new URL(typeof input === 'string' ? input : input.url);
@@ -33,6 +36,11 @@ globalThis.fetch = async (input) => {
     const matches = /LOWER\(logger\) LIKE '%net\.benelog\.checkout%'/.test(query);
     rows = query.includes('COUNT(*)') ? [{ n: matches ? '1' : '0' }] : matches ? [loggerRow] : [];
   } else if (/FROM span WHERE trace_id = /.test(query)) rows = spanRows;
+  else if (/FROM trace t WHERE/.test(query)) rows = query.includes('COUNT(*)') ? [{ n: String(traceRows.length) }] : traceRows;
+  else if (/FROM span WHERE trace_id IN/.test(query)) {
+    if (rootsDown) return new Response('{}', { status: 400 });
+    rows = rootRows;
+  }
   return new Response(JSON.stringify({ query_execution_status: 'Success', rows }), { status: 200 });
 };
 
@@ -52,6 +60,35 @@ test('a span of one trace names its groups from the span table\'s columns, null 
     ['e00000000001', null, 'x00000000001'],
     [null, 'q00000000001', null],
   ]);
+});
+
+test('a listed trace gives its root span\'s summary, made from the span table, and the name stays', async () => {
+  traceRows = [
+    { trace_id: 'a'.repeat(32), root_span_id: '0000000000000001', root_name: 'GET', services: '[]' },
+    { trace_id: 'b'.repeat(32), root_span_id: '0000000000000009', root_name: 'nightly', services: '[]' },
+  ];
+  rootRows = [
+    { trace_id: 'a'.repeat(32), span_id: '0000000000000001', name: 'GET', kind: 'CLIENT', category: 'http', http_status: '200', attributes: '{"url.full":"http://localhost:8083/items"}' },
+    // A span id another trace's root has, which the read cannot tell apart from the root.
+    { trace_id: 'a'.repeat(32), span_id: '0000000000000009', name: 'GET', kind: 'CLIENT', category: 'http', attributes: '{}' },
+  ];
+  asked.length = 0;
+  const { traces } = await (await fetch('/api/traces')).json();
+  assert.deepEqual(traces.map((t) => [t.rootName, t.rootSummary]), [['GET', 'GET http://localhost:8083/items → 200'], ['nightly', null]]);
+  const read = asked.find((q) => q.includes('FROM span WHERE trace_id IN'));
+  assert.ok(read.includes("AND span_id IN ('0000000000000001', '0000000000000009')"), read);
+});
+
+test('a list whose root spans cannot be read still answers, by the root name', async () => {
+  rootsDown = true;
+  const warn = console.warn;
+  console.warn = () => {};
+  const res = await fetch('/api/traces');
+  console.warn = warn;
+  rootsDown = false;
+  const { traces } = await res.json();
+  assert.equal(res.status, 200);
+  assert.deepEqual(traces.map((t) => [t.rootName, t.rootSummary]), [['GET', null], ['nightly', null]]);
 });
 
 test('by=entry lists the traces by one of their requests, as the API does (api.adoc#traces)', async () => {

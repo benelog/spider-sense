@@ -153,9 +153,23 @@ public final class Stats {
         }
     }
 
+    /**
+     * A {@code trace} row.
+     *
+     * @param rootSummary the root span's {@code summary}, which the row does not hold and
+     *                    {@link Queries#withRootSummaries} reads; null until then, and when the root
+     *                    span is not stored
+     */
     public record TraceSummary(String traceId, long start, double durationMs, String rootName,
-            String rootService, @Nullable String rootKind, List<String> services, int spanCount,
-            int errorCount, int dbCount, @Nullable Long httpStatus, boolean slow, boolean error) {
+            @Nullable String rootSummary, String rootService, @Nullable String rootKind,
+            List<String> services, int spanCount, int errorCount, int dbCount, @Nullable Long httpStatus,
+            boolean slow, boolean error) {
+
+        /** The same trace, with the summary of its root span. */
+        TraceSummary withRootSummary(@Nullable String summary) {
+            return new TraceSummary(traceId, start, durationMs, rootName, summary, rootService, rootKind,
+                    services, spanCount, errorCount, dbCount, httpStatus, slow, error);
+        }
     }
 
     /** An outbound call one service makes, grouped by what it calls. */

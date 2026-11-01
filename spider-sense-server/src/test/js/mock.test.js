@@ -63,6 +63,15 @@ test('a database span\'s summary is the operation and the table, as the server w
   for (const s of summaries) assert.match(s, /^[A-Z]+ \w+$/, s);
 });
 
+test('a listed trace gives its root span\'s summary beside its name', async () => {
+  const { body: list } = await get('/api/traces?limit=5');
+  for (const t of list.traces) {
+    const { body } = await get('/api/traces/' + t.traceId);
+    assert.equal(t.rootSummary, body.spans.find((s) => !s.parentSpanId).summary);
+    assert.ok(t.rootName);
+  }
+});
+
 test('a span names the groups it belongs to, each answered by its own route', async () => {
   const { body: list } = await get('/api/traces?limit=50');
   const { body: trace } = await get('/api/traces/' + list.traces[0].traceId);

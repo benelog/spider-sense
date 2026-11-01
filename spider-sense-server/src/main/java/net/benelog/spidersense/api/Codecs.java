@@ -490,6 +490,7 @@ public final class Codecs {
                 .put("start", trace.start());
         put(object, "durationMs", trace.durationMs());
         object.put("rootName", trace.rootName())
+                .put("rootSummary", trace.rootSummary())
                 .put("rootService", trace.rootService())
                 .put("rootKind", trace.rootKind())
                 .put("services", strings(trace.services()))

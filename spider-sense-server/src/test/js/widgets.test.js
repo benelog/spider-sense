@@ -35,6 +35,30 @@ test('a finding with no page of its own points at its first trace, or nowhere', 
   assert.equal(findingTarget({ subject: {} }, {}), null);
 });
 
+test('a trace row reads the root span\'s summary, one line with its chips and its markers', () => {
+  const node = traceTable([{
+    traceId: 't1', start: 1_700_000_000_000, rootName: 'GET', rootSummary: 'GET http://localhost:8083/items/SKU-000058 → 200',
+    services: ['load-gen', 'warehouse', 'orders', 'billing'], durationMs: 5, spanCount: 2, error: true, slow: true,
+  }]);
+  const cell = node.querySelector('.trace-root');
+  const name = cell.children[0];
+  assert.equal(name.tagName, 'B');
+  assert.equal(name.textContent, 'GET http://localhost:8083/items/SKU-000058 → 200');
+  assert.equal(name.getAttribute('title'), 'GET http://localhost:8083/items/SKU-000058 → 200');
+  assert.equal(cell.children.length, 2, 'the chips wrap as one, not one by one');
+  assert.equal(cell.children[1].textContent, 'load-genwarehouseorders+1');
+  const markers = node.querySelectorAll('span').filter((s) => s.classList.contains('marker')).map((s) => s.getAttribute('title'));
+  assert.deepEqual(markers, ['Error', 'Slow request']);
+  assert.ok(node.querySelector('tbody tr').classList.contains('is-error'));
+  assert.ok(node.classList.contains('table-fit'), 'the column takes what the others leave');
+  assert.equal(node.querySelector('table').style.minWidth, 420 + 320 + 'px', 'and keeps 320 px of it');
+});
+
+test('a trace recorded before rootSummary reads its root name, as it did', () => {
+  const node = traceTable([{ traceId: 't1', start: 1_700_000_000_000, rootName: 'GET /report', services: ['orders'], durationMs: 5, spanCount: 2 }]);
+  assert.equal(node.querySelector('.trace-root b').textContent, 'GET /report');
+});
+
 test('the slowest of a group show the span they are ordered by, with the bar on it (pages.adoc#endpoints)', () => {
   const row = (traceId, durationMs, matchMs) => ({ traceId, start: 1_700_000_000_000, rootName: 'GET /report', services: ['orders'], durationMs, matchMs, spanCount: 2 });
   const node = traceTable([row('a', 900, 850), row('b', 3000, 80)], { match: { label: 'Query', title: 'The query' } });
