@@ -1087,19 +1087,25 @@ test('a refresh leaves the findings in place until the new answer, with no skele
   });
 });
 
-test('with Live on the findings panel keeps its height across a refresh, and a new window lets it go (pages.adoc#overview)', async () => {
-  const body = (root) => root.querySelector('.findings');
+test('with Live on the findings panel keeps its height across a refresh, and leaving Live or a new window lets it go (pages.adoc#overview)', async () => {
+  const held = (root) => root.querySelector('.findings').closest('.panel').style.minHeight;
   await withAnswer('/api/findings', () => ({ findings: [] }), async () => {
     const { root, instance } = await visit('overview');
     try {
       instance.refresh();
-      assert.equal(body(root).style.minHeight, '', 'with Live off the panel takes each answer\'s height');
+      assert.equal(held(root), '', 'with Live off the panel takes each answer\'s height');
       api.state.live = true;
       instance.refresh();
-      assert.equal(body(root).style.minHeight, '300px', 'the height it had, which browser-env gives every node');
+      assert.equal(held(root), '300px', 'the height it had, which browser-env gives every node');
+      api.state.live = false;
+      instance.refresh();
+      assert.equal(held(root), '', 'pressing Live off refreshes the page, and the panel takes the answer\'s height');
+      api.state.live = true;
+      instance.refresh();
+      assert.equal(held(root), '300px');
       api.state.range = '1h';
       instance.refresh();
-      assert.equal(body(root).style.minHeight, '', 'another window is another answer');
+      assert.equal(held(root), '', 'another window is another answer');
     } finally {
       api.state.live = false;
       api.state.range = '15m';
@@ -1114,7 +1120,7 @@ test('a Live answer that grows the findings panel leaves what a reader past it i
   const style = globalThis.getComputedStyle;
   globalThis.getComputedStyle = () => ({ ...style(), getPropertyValue: (name) => (name === '--top' ? '52px' : '') });
   const { root, instance } = await visit('overview');
-  const findings = root.querySelector('.findings');
+  const findings = root.querySelector('.findings').closest('.panel');
   const under = root.querySelector('.grid-2-1');
   /** A refresh that finds the panel's bottom edge at `bottom`, and moves what follows it by `moved`. */
   const tick = async ({ bottom, moved = 100 }) => {
@@ -1142,6 +1148,44 @@ test('a Live answer that grows the findings panel leaves what a reader past it i
     instance.destroy();
     delete globalThis.scrollBy;
     globalThis.getComputedStyle = style;
+  }
+});
+
+test('a Live answer with fewer rows leaves a reader at the page\'s end where they are, with the panel in view (pages.adoc#overview)', async () => {
+  const px = (node) => parseFloat(node.style.minHeight) || 0;
+  const scrollBy = globalThis.scrollBy;
+  globalThis.scrollBy = () => {};
+  const { root, instance } = await visit('overview');
+  const answer = root.querySelector('.findings');
+  const place = answer.closest('.panel');
+  const head = 40;
+  const rowsHeight = () => answer.querySelectorAll('.finding').length * 60;
+  // What a browser does: reading a rect lays the page out, as tall as the panel is then, and a
+  // scroll past the new end is clamped to it and stays there, whatever is put back after the read.
+  const others = 1250;
+  const innerHeight = 1500;
+  let scrollY = Infinity;
+  const layOut = () => {
+    const panelHeight = Math.max(px(place), head + Math.max(px(answer), rowsHeight()));
+    scrollY = Math.min(scrollY, Math.max(0, others + panelHeight - innerHeight));
+    return panelHeight;
+  };
+  answer.getBoundingClientRect = () => ({ height: layOut() - head, bottom: 500 });
+  place.getBoundingClientRect = () => ({ height: layOut(), bottom: 500 });
+  try {
+    api.state.live = true;
+    layOut();
+    const end = scrollY;
+    assert.ok(end > 0, 'the reader starts at the page\'s end');
+    await withAnswer('/api/findings', (body) => ({ ...body, findings: body.findings.slice(0, 1) }), async () => {
+      instance.refresh();
+      await until(() => rowsHeight() === 60, 'the one row');
+    });
+    assert.equal(scrollY, end);
+  } finally {
+    api.state.live = false;
+    instance.destroy();
+    globalThis.scrollBy = scrollBy;
   }
 });
 

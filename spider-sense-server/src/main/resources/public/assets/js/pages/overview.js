@@ -137,7 +137,7 @@ export function render(root, ctx) {
 
   /** Where what follows the panel stands on screen, for a reader past the panel as a Live answer comes; else null. */
   function placeUnderFindings() {
-    const past = findingsBody.style.minHeight && findingsBody.getBoundingClientRect().bottom <= topBarHeight();
+    const past = findingsPanel.style.minHeight && findingsPanel.getBoundingClientRect().bottom <= topBarHeight();
     return past ? chartRow.getBoundingClientRect().top : null;
   }
 
@@ -157,23 +157,23 @@ export function render(root, ctx) {
     Object.assign(findingsBody.style, { height: '', overflow: '' });
   }
 
-  /** Remembers the height the answer takes by itself, without what a Live refresh holds. */
+  /** Remembers the height the answer takes by itself, which a Live refresh's hold on the panel does not change. */
   function noteFindingsHeight() {
-    const held = findingsBody.style.minHeight;
-    findingsBody.style.minHeight = '';
     const { height } = findingsBody.getBoundingClientRect();
-    findingsBody.style.minHeight = held;
     if (height) rememberFindingsHeight(height);
   }
 
   /**
    * With Live on the panel keeps the height it has, so a tick that brings fewer rows or an error
    * moves nothing under the pointer; a window the viewer changed lets it go (pages.adoc#overview).
+   * The hold is the panel's and not the answer's: a grid with a `min-height` of its own stretches
+   * its rows, and noting the answer's height would have to take the hold off, which shortens the
+   * page and clamps the scroll of a reader at its end.
    */
   function holdFindingsHeight() {
     const scope = api.state.service + '\0' + api.state.range;
-    const held = findingsAnswered && api.state.live && scope === findingsScope ? findingsBody.getBoundingClientRect().height : 0;
-    findingsBody.style.minHeight = held ? held + 'px' : '';
+    const held = findingsAnswered && api.state.live && scope === findingsScope ? findingsPanel.getBoundingClientRect().height : 0;
+    findingsPanel.style.minHeight = held ? held + 'px' : '';
     findingsScope = scope;
   }
 

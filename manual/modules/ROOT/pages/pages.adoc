@@ -39,10 +39,12 @@ The panel loads on its own: the rest of the page paints as soon as `/api/overvie
 Until they come the panel holds its place in the page, so the chart and everything under it stay where they are.
 It shows a skeleton of five rows, each as tall as a row with a code frame, clipped to the height the panel's last answer took at this width of the window, which `localStorage` remembers, when there is one.
 An answer shorter than the place held shrinks the panel once and moves the page up, never down.
-With Live on the panel keeps the height it has across a refresh, so a tick that brings fewer rows moves nothing; a change of the top bar's service or range, or a reload, lets it take the answer's height again.
+With Live on the panel keeps the height it has across a refresh, so a tick that brings fewer rows moves nothing, for a reader at the page's end too.
+The rows keep their own height, and the rest of the panel stays empty.
+Turning Live off, a change of the top bar's service or range, or a reload lets the panel take the answer's height again.
 A taller answer grows the panel, since a code frame is not cut to fit.
 For a reader scrolled past the panel the scroll position moves by the same amount, so what is being read stays put, in a browser without scroll anchoring too.
-A reader who can still see the panel is not moved, and the page corrects nothing after a change of the top bar's service or range, or a reload.
+A reader who can still see the panel is not moved, and the page corrects nothing after turning Live off, a change of the top bar's service or range, or a reload.
 A failure of theirs puts the error box and its *Try again* in the panel, and leaves the rest of the page as it is.
 The panel head links to *All findings* (`#/findings`).
 Because the panel asks with `hideAcked=true`, acknowledged findings, and resolved ones that have not come back, are left out, so the five are always ones nobody has dismissed, and regressions come first.
