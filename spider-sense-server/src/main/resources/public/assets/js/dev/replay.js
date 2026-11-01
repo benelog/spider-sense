@@ -411,7 +411,7 @@ shimFetch(async (u, method) => {
 });
 
 // A recording has no live stream: the events source stays closed and never delivers, and
-// neither Live nor Clear data is offered; the shell ignores `L` and `live=1` too.
+// neither Live nor Clear data is offered; the shell ignores `L` and `live=` too.
 globalThis.EventSource = EventSourceStub;
 state.recording = true;
 for (const id of ['live-toggle', 'clear-data-btn']) {

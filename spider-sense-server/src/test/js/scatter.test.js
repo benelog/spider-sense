@@ -116,6 +116,48 @@ test('the trace list asks by request, since every point is one (api.adoc#traces)
   instance.destroy();
 });
 
+test('a hidden tab merges nothing, and the next refresh loads the whole window it missed (pages.adoc#scatter)', async () => {
+  const JS = '../../main/resources/public/assets/js/';
+  const asked = [];
+  globalThis.fetch = async (input) => {
+    const url = new URL(input, 'http://localhost:4000');
+    if (url.pathname === '/api/scatter') asked.push(url.search);
+    const body = url.pathname === '/api/scatter' ? { points: [] } : url.pathname === '/api/traces' ? { traces: [], total: 0 } : {};
+    return new Response(JSON.stringify(body), { status: 200 });
+  };
+  const api = await import(JS + 'api.js');
+  const router = await import(JS + 'router.js');
+  const page = await import(JS + 'pages/scatter.js');
+  api.state.status = { counts: { spans: 10, traces: 5 } };
+  api.state.live = true;
+  const merges = [];
+  const realSetInterval = globalThis.setInterval;
+  globalThis.setInterval = (fn, ms) => { merges.push(fn); return realSetInterval(fn, ms); };
+  router.register('/scatter');
+  router.replace('/scatter', {});
+  const root = document.createElement('main');
+  document.body.replaceChildren(root);
+  const instance = page.render(root, { params: {}, initialQuery: {}, query: () => router.currentRoute().query || {}, setTitle() {}, navigate() {} });
+  try {
+    await new Promise((r) => setTimeout(r, 30));
+    asked.length = 0;
+    document.hidden = true;
+    await merges.at(-1)();
+    assert.deepEqual(asked, [], 'a hidden tab asks nothing');
+    document.hidden = false;
+    instance.refresh();
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(asked.length, 1, 'the shown tab reads the window again');
+    const q = new URLSearchParams(asked[0]);
+    assert.ok(+q.get('to') - +q.get('from') > 60_000, 'the whole of it, not the last 10 s');
+  } finally {
+    globalThis.setInterval = realSetInterval;
+    document.hidden = false;
+    api.state.live = false;
+    instance.destroy();
+  }
+});
+
 test('the selection label reads the clock within today and names the day of an end outside it', () => {
   const now = new Date(2026, 9, 15, 15, 0, 0).getTime();
   const sel = (from, to) => ({ from, to, minMs: 10, maxMs: 250 });

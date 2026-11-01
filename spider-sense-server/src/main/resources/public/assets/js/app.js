@@ -8,7 +8,7 @@ import { h, fill, fillOptions, dialog, copyBlock, closeDrawer, closeDrawerSilent
 import { EDITORS, editor, setEditor } from './frames.js';
 import { retheme, redrawAll } from './charts.js';
 import * as fmt from './format.js';
-import { liveRefresh, onBusyChange } from './page.js';
+import { liveRefresh, onBusyChange, onPainted } from './page.js';
 
 import * as overview from './pages/overview.js';
 import * as findingsPage from './pages/findings.js';
@@ -108,17 +108,52 @@ function toggleTheme() {
   applyTheme(next);
 }
 
+// --- Live ----------------------------------------------------------------
+
+const LIVE_KEY = 'spidersense.live';
+
+/** The remembered Live, `1`, `0` or '', with the theme's guard on the storage. */
+function storedLive() {
+  try { return localStorage.getItem(LIVE_KEY) || ''; } catch (e) { return ''; }
+}
+
+function storeLive(value) {
+  try { localStorage.setItem(LIVE_KEY, value); } catch (e) { /* the choice lasts until reload */ }
+}
+
+/** A press writes the hash and the storage (ui.adoc#top-bar). */
+function toggleLive() {
+  const next = state.live ? '0' : '1';
+  storeLive(next);
+  router.setQuery({ live: next });
+}
+
+/** What a hash says of Live, else the remembered choice, else on. A recording has no Live. */
+function readLive(query) {
+  state.liveQuery = router.queryParam(query, 'live', ['0', '1'], '');
+  state.live = !state.recording && (state.liveQuery || storedLive() || '1') === '1';
+}
+
+let asOf = null;
+
+/** With Live off, the instant the page on screen asked for its data, as a button that asks again. */
+function paintAsOf() {
+  shell.asOf.hidden = state.live || state.recording || asOf === null;
+  if (asOf !== null) shell.asOf.textContent = 'as of ' + fmt.time(asOf);
+}
+
 // --- top bar -------------------------------------------------------------
 
 function syncStateFromQuery(query) {
   state.service = ownService || query.service || '';
   state.range = rangeOfQuery(query);
-  state.live = query.live === '1';
+  readLive(query);
   state.chart = router.queryParam(query, 'chart', ['requests', 'load'], '');
   fillServiceSelect();
   fillRangeSelect();
   shell.liveToggle.setAttribute('aria-pressed', String(state.live));
   shell.rateReadout.hidden = !state.live;
+  paintAsOf();
   document.body.classList.toggle('is-live', state.live);
   startLive();
   carryQuery();
@@ -236,11 +271,32 @@ function windowStart(marks, status) {
 /**
  * The refresh waits for what says where the window starts.
  * A load of the page still out when the tick comes is left to answer (page.js#liveRefresh).
+ * A hidden tab asks nothing, which is what makes Live cheap to leave on.
  */
 function liveTick() {
+  if (document.hidden) return;
   const start = windowStart(loadMarks(), freshStatus());
   if (start) start.then(() => { if (state.live) liveRefresh(refreshPage); });
   else liveRefresh(refreshPage);
+}
+
+/** A tab shown again catches up at once, and the next tick is a full period away. */
+function onVisibility() {
+  if (document.hidden || !state.live) return;
+  startLive();
+  liveTick();
+}
+
+/** The `as of` button: the page's data again, also on the pages a Live tick asks only for what is new. */
+function reloadPage() {
+  const again = () => {
+    const { reload, refresh } = (active && active.instance) || {};
+    const run = reload || refresh;
+    if (run) { try { run(); } catch (e) { console.error(e); } }
+  };
+  const start = windowStart(loadMarks(), freshStatus());
+  if (start) start.then(again);
+  else again();
 }
 
 /**
@@ -308,7 +364,7 @@ function pageOf(current) {
 
 function onRoute(current, changedRoute) {
   routeChangePending = routeChangePending || changedRoute;
-  // A recording has no Live: a `live=1` it is opened with goes from the hash (ui.adoc#recording).
+  // A recording has no Live: a `live=` it is opened with goes from the hash (ui.adoc#recording).
   if (state.recording && current.query.live) { router.setQuery({ live: '' }); return; }
   readOwnService(current);
   const route = router.currentRoute();
@@ -517,7 +573,7 @@ function onKey(e) {
     if (input) { e.preventDefault(); input.focus(); input.select(); }
     return;
   }
-  if ((e.key === 'l' || e.key === 'L') && !state.recording) { e.preventDefault(); router.setQuery({ live: state.live ? '' : '1' }); return; }
+  if ((e.key === 'l' || e.key === 'L') && !state.recording) { e.preventDefault(); toggleLive(); return; }
   if (e.key === 'm' || e.key === 'M') { e.preventDefault(); openMarkDialog(); return; }
   if (e.key === '?') { e.preventDefault(); shortcutsDialog(); return; }
   if (e.key === '[' || e.key === ']') {
@@ -548,6 +604,7 @@ async function boot() {
     serviceSelect: document.getElementById('service-select'),
     rangeSelect: document.getElementById('range-select'),
     liveToggle: document.getElementById('live-toggle'),
+    asOf: document.getElementById('as-of'),
     themeToggle: document.getElementById('theme-toggle'),
     rateReadout: document.getElementById('rate-readout'),
     tingleBadge: document.getElementById('tingle-badge'),
@@ -572,7 +629,10 @@ async function boot() {
   shell.themeToggle.addEventListener('click', toggleTheme);
   shell.serviceSelect.addEventListener('change', () => chooseService(shell.serviceSelect.value));
   shell.rangeSelect.addEventListener('change', () => router.setQuery({ range: shell.rangeSelect.value }, { defaults: { range: DEFAULT_RANGE } }));
-  shell.liveToggle.addEventListener('click', () => router.setQuery({ live: state.live ? '' : '1' }));
+  shell.liveToggle.addEventListener('click', toggleLive);
+  shell.asOf.addEventListener('click', reloadPage);
+  onPainted((asked) => { asOf = asked; paintAsOf(); });
+  document.addEventListener('visibilitychange', onVisibility);
   shell.markBtn.addEventListener('click', openMarkDialog);
   document.getElementById('send-data-btn').addEventListener('click', sendDataDialog);
   document.getElementById('clear-data-btn').addEventListener('click', clearDataDialog);

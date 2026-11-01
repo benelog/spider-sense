@@ -446,6 +446,7 @@ export function render(root, ctx) {
   loader.load();
   return {
     refresh: () => { if (api.state.live) loader.load({ live: true }); },
+    reload: () => loader.load({ live: true }),
     onEscape: () => closeDrawer(),
     destroy: () => { loader.destroy(); closeDrawerSilently(); },
   };

@@ -65,11 +65,11 @@ test('a link names its own query beside the top bar\'s, and is rebuilt from it u
     assert.equal(trace.href, '#/endpoints/GET%20%2Fa?service=orders');
     state.service = 'books';
     state.range = '1h';
-    state.live = true;
+    state.liveQuery = '1';
     assert.equal(carriedHref(logs.dataset.carry), '#/logs?range=5m&live=1&traceId=abc', 'an empty value of its own keeps the service out');
     assert.equal(carriedHref(trace.dataset.carry), '#/endpoints/GET%20%2Fa?service=books&range=1h&live=1');
   } finally {
-    Object.assign(state, { service: '', range: '15m', live: false });
+    Object.assign(state, { service: '', range: '15m', liveQuery: '' });
   }
 });
 

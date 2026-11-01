@@ -295,6 +295,8 @@ export function render(root, ctx) {
    * supersedes a full load; it is dropped when the service or the range changed meanwhile.
    */
   async function mergeRecent() {
+    // A hidden tab asks nothing. Its merges are not made up for, so the next refresh loads the whole window.
+    if (document.hidden) { loadedFor = null; return; }
     const requested = scope();
     try {
       const now = Date.now();
@@ -332,6 +334,7 @@ export function render(root, ctx) {
       loader.load();
       loadTraces();
     },
+    reload: () => { loader.load(); loadTraces(); },
     onEscape: () => { if (selection) clearSelection(); },
     destroy: () => {
       loader.destroy();

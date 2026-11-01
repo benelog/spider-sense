@@ -54,11 +54,13 @@ export function pageLoader({ fetch, paint, body, onError, retry }) {
     if (controller) controller.abort();
     controller = new AbortController();
     const { signal } = controller;
+    const asked = Date.now();
     setBusy(self, true);
     try {
       const result = await withSignal(signal, () => fetch(...args));
       if (destroyed || !isNewest()) return;
       paint(result, ...args);
+      for (const listener of paintListeners) listener(asked);
     } catch (e) {
       if (destroyed || !isNewest()) return;
       if (onError && onError(e, ...args) === false) return;
@@ -97,6 +99,14 @@ export function mergeNewestPage(rows, incoming, from, limit, time = (r) => r.at,
   return incoming.concat(kept)
     .filter((r) => reach(r) >= from)
     .sort((a, b) => order(time(a), time(b)) || order(id(a), id(b)));
+}
+
+const paintListeners = new Set();
+
+/** Calls `listener(asked)` when a page has painted an answer, with the instant the load asked for it. */
+export function onPainted(listener) {
+  paintListeners.add(listener);
+  return () => paintListeners.delete(listener);
 }
 
 // --- busy -----------------------------------------------------------------

@@ -214,6 +214,7 @@ export function render(root, ctx) {
       }
       if (!rows.length || !drawerOpen()) { endpoints.load(); list.load(); }
     },
+    reload: () => { endpoints.load(); list.load(); },
     destroy: () => { list.destroy(); endpoints.destroy(); applyFilter.cancel(); },
   };
 }

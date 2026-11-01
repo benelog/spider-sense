@@ -19,6 +19,8 @@ export const state = {
   service: '',
   range: DEFAULT_RANGE,
   live: false,
+  /** What the hash says of Live, `1`, `0` or '', which every link carries as it came (ui.adoc#top-bar). */
+  liveQuery: '',
   /** The Requests | Load choice, '' when no page has made one (pages.adoc#services). */
   chart: '',
   status: null,
@@ -33,7 +35,7 @@ export function sharedQuery() {
   const q = {};
   if (state.service) q.service = state.service;
   if (state.range !== DEFAULT_RANGE) q.range = state.range;
-  if (state.live) q.live = '1';
+  if (state.liveQuery) q.live = state.liveQuery;
   if (state.chart) q.chart = state.chart;
   return q;
 }

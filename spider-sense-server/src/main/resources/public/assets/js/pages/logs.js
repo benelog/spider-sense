@@ -167,6 +167,7 @@ export function render(root, ctx) {
       const openOnPage = rows.some((log) => expanded.has(String(log.id)));
       if (viewKey() !== loadedFor || !openOnPage || window.scrollY < TAIL_SCROLL_SLACK_PX) loader.load();
     },
+    reload: () => loader.load(),
     destroy: () => { loader.destroy(); applyFilter.cancel(); },
   };
 }

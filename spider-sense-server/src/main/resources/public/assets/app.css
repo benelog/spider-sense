@@ -257,6 +257,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
   font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);
   padding-right: 4px; white-space: nowrap;
 }
+/* With Live off, when the page last asked: plain text until the pointer says it is a button. */
+.as-of {
+  background: none; border: 0; padding: 4px 2px; cursor: pointer; white-space: nowrap;
+  font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);
+}
+.as-of:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 
 select, input[type="text"], input[type="number"], input[type="search"] {
   background: var(--bg-raised); border: 1px solid var(--line); border-radius: var(--r);

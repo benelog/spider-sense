@@ -10,7 +10,7 @@ const NOW = 1_700_000_000_000;
 const realFetch = globalThis.fetch;
 
 afterEach(() => {
-  Object.assign(state, { service: '', range: '15m', live: false, chart: '', status: null, marks: [], recording: false });
+  Object.assign(state, { service: '', range: '15m', live: false, liveQuery: '', chart: '', status: null, marks: [], recording: false });
   globalThis.fetch = realFetch;
 });
 
@@ -138,8 +138,10 @@ test('params carries the window and the top bar service, and drops empty extras'
 
 test('sharedQuery leaves out what is the default', () => {
   assert.deepEqual(sharedQuery(), {});
-  Object.assign(state, { service: 'orders', range: '1h', live: true, chart: 'load' });
+  Object.assign(state, { service: 'orders', range: '1h', liveQuery: '1', chart: 'load' });
   assert.deepEqual(sharedQuery(), { service: 'orders', range: '1h', live: '1', chart: 'load' });
+  state.liveQuery = '0';
+  assert.equal(sharedQuery().live, '0', 'off is carried as on is, since no live= means the remembered choice');
 });
 
 test('requestSequence keeps only the newest request current', () => {

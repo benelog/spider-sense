@@ -36,6 +36,19 @@ Object.defineProperty(Element.prototype, 'options', { get() { return this.all('o
 const listeners = {};
 globalThis.addEventListener = (type, fn) => { (listeners[type] ||= []).push(fn); };
 
+/** The storage a browser keeps, for what app.js remembers. */
+const stored = new Map();
+globalThis.localStorage = { getItem: (key) => (stored.has(key) ? stored.get(key) : null), setItem: (key, value) => { stored.set(key, value); } };
+
+/** The document's listeners, which the fake document has none of: app.js's visibilitychange. */
+const documentListeners = {};
+document.addEventListener = (type, fn) => { (documentListeners[type] ||= []).push(fn); };
+
+/** The Live period's timer, kept so a test can run a tick without waiting five seconds. */
+let liveInterval = null;
+const realSetInterval = globalThis.setInterval;
+globalThis.setInterval = (fn, ms) => { if (ms === 5000) liveInterval = fn; return realSetInterval(fn, ms); };
+
 let api, router;
 
 before(async () => {
@@ -467,13 +480,140 @@ function press(key) {
   for (const fn of listeners.keydown) fn(event);
 }
 
-test('a recording has no Live: L does nothing, live=1 leaves the hash, and the keys dialog leaves L out (ui.adoc#recording)', async () => {
+test('Live is on by default, with no word in the hash and none in any link (ui.adoc#top-bar)', () => {
+  assert.equal(stored.size, 0, 'nothing is remembered until a press');
+  assert.equal(api.state.live, true);
+  assert.doesNotMatch(location.hash, /live=/);
+  assert.equal(navHref('/traces'), '#/traces');
+  assert.equal(document.getElementById('live-toggle').getAttribute('aria-pressed'), 'true');
+  assert.equal(document.body.classList.contains('is-live'), true);
+  assert.equal(document.getElementById('rate-readout').hidden, false);
+  assert.equal(document.getElementById('as-of').hidden, true);
+});
+
+test('a press writes the hash and the storage, the hash wins, and every link carries it (ui.adoc#top-bar)', async () => {
+  const toggle = document.getElementById('live-toggle');
+  try {
+    toggle.click();
+    assert.equal(api.state.live, false);
+    assert.equal(location.hash, '#/?live=0');
+    assert.equal(stored.get('spidersense.live'), '0');
+    assert.equal(navHref('/traces'), '#/traces?live=0', 'off survives a link as on does');
+
+    follow('#/traces');             // a URL that does not say: the remembered choice
+    assert.equal(api.state.live, false);
+    assert.equal(navHref('/logs'), '#/logs');
+
+    follow('#/traces?live=1');      // a shared URL says otherwise, and nothing is remembered from it
+    assert.equal(api.state.live, true);
+    assert.equal(stored.get('spidersense.live'), '0');
+    assert.equal(navHref('/logs'), '#/logs?live=1');
+
+    press('L');
+    assert.equal(api.state.live, false);
+    assert.match(location.hash, /live=0/);
+    press('L');
+    assert.equal(api.state.live, true);
+    assert.equal(stored.get('spidersense.live'), '1');
+  } finally {
+    stored.clear();
+    follow('#/');
+  }
+});
+
+test('a browser that refuses storage keeps Live on, and a press lasts as long as the page (ui.adoc#top-bar)', () => {
+  const kept = globalThis.localStorage;
+  const refuse = () => { throw new Error('The operation is insecure.'); };
+  globalThis.localStorage = { getItem: refuse, setItem: refuse };
+  try {
+    follow('#/');
+    assert.equal(api.state.live, true);
+    document.getElementById('live-toggle').click();
+    assert.equal(api.state.live, false);
+    assert.equal(location.hash, '#/?live=0');
+  } finally {
+    globalThis.localStorage = kept;
+    follow('#/');
+  }
+});
+
+test('a hidden tab runs no Live tick, and shown again refreshes at once (ui.adoc#top-bar)', async () => {
+  follow('#/errors');
+  await until(() => main().querySelector('tbody'), 'the errors');
+  await settle(80);
+  const served = globalThis.fetch;
+  const asked = [];
+  globalThis.fetch = (url, init) => { asked.push(String(url)); return served(url, init); };
+  try {
+    document.hidden = true;
+    liveInterval();
+    await settle(20);
+    assert.deepEqual(asked, [], 'a hidden tab asks nothing');
+    for (const fn of documentListeners.visibilitychange) fn({});
+    assert.deepEqual(asked, [], 'and hiding it asks nothing either');
+
+    document.hidden = false;
+    for (const fn of documentListeners.visibilitychange) fn({});
+    await until(() => asked.some((u) => u.startsWith('/api/errors')), 'the refresh');
+    assert.ok(asked.some((u) => u.startsWith('/api/status')));
+
+    asked.length = 0;
+    follow('#/errors?live=0');
+    await settle(40);
+    asked.length = 0;
+    for (const fn of documentListeners.visibilitychange) fn({});
+    await settle(20);
+    assert.deepEqual(asked, [], 'with Live off the page stays as it is');
+  } finally {
+    document.hidden = false;
+    globalThis.fetch = served;
+    follow('#/');
+  }
+});
+
+test('with Live off, as of says when the page asked, and reads the data again, on a trace and the Scatter too (ui.adoc#top-bar)', async () => {
+  const asOf = document.getElementById('as-of');
+  const { traceId } = (await api.traces({ limit: 1 })).traces[0];
+  const served = globalThis.fetch;
+  const asked = [];
+  globalThis.fetch = (url, init) => { asked.push(String(url)); return served(url, init); };
+  try {
+    for (const [hash, read] of [['#/errors', '/api/errors'], ['#/traces/' + traceId, '/api/traces/'], ['#/scatter', '/api/scatter'], ['#/logs', '/api/logs']]) {
+      follow(hash + '?live=0');
+      await until(() => !asOf.hidden, 'as of on ' + hash);
+      await settle(60);
+      assert.match(asOf.textContent, /^as of \d\d:\d\d:\d\d$/);
+      asked.length = 0;
+      const realNow = Date.now;
+      Date.now = () => realNow() + 3600_000;   // the next load, later
+      const before = asOf.textContent;
+      try {
+        asOf.click();
+        await until(() => asked.some((u) => u.startsWith(read)), 'the read of ' + hash);
+        await until(() => asOf.textContent !== before, 'the time of the load on ' + hash);
+      } finally {
+        Date.now = realNow;
+      }
+    }
+    router.setQuery({ live: '1' });
+    assert.equal(asOf.hidden, true, 'Live on takes it away');
+    assert.equal(document.getElementById('rate-readout').hidden, false);
+  } finally {
+    globalThis.fetch = served;
+    follow('#/');
+  }
+});
+
+test('a recording has no Live: L does nothing, live= leaves the hash, and the keys dialog leaves L out (ui.adoc#recording)', async () => {
   api.state.recording = true;
   try {
-    router.setQuery({ live: '1' });
-    assert.equal(api.state.live, false);
-    assert.doesNotMatch(location.hash, /live=/, 'the hash drops live=1');
+    for (const word of ['1', '0']) {
+      router.setQuery({ live: word });
+      assert.equal(api.state.live, false);
+      assert.doesNotMatch(location.hash, /live=/, 'the hash drops live=' + word);
+    }
     assert.equal(document.body.classList.contains('is-live'), false);
+    assert.equal(document.getElementById('as-of').hidden, true, 'and nothing says as of what');
     press('L');
     assert.equal(api.state.live, false);
     assert.doesNotMatch(location.hash, /live=/);
@@ -489,10 +629,14 @@ test('a recording has no Live: L does nothing, live=1 leaves the hash, and the k
   } finally {
     api.state.recording = false;
   }
+  router.setQuery({ live: '' });
+  assert.equal(api.state.live, true, 'outside a recording Live is on');
   press('L');
-  assert.equal(api.state.live, true, 'outside a recording L turns Live on');
+  assert.equal(api.state.live, false, 'and L turns it off');
   press('L');
-  assert.equal(api.state.live, false);
+  assert.equal(api.state.live, true);
+  router.setQuery({ live: '' });
+  stored.clear();
 });
 
 test('everything the UI serves but uPlot, the mock under dev/ included, is under 600 KB uncompressed (ui.adoc#size)', () => {
