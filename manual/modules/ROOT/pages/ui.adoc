@@ -322,6 +322,7 @@ A feed gives the relative time, "12 s ago", a table the absolute one, and a tool
 
 The whole UI works at 360 px wide: a table scrolls horizontally inside its panel, the charts shrink, and the drawer becomes a full-screen sheet.
 The page itself never scrolls sideways.
+The Findings table is the exception that does not scroll: below 720 px its rows read as the Overview's finding rows (xref:pages.adoc#findings[Findings]).
 Below 720 px the sidebar sits behind a menu button at the top left, and the top bar and the recording's note start to the right of it; the top bar drops the editor select, and its other selects narrow before anything leaves the page.
 Below 420 px the waterfall's name column narrows, so the timeline still fits.
 

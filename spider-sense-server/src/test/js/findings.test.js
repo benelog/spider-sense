@@ -243,6 +243,14 @@ test('an empty window still says it is empty, with no chip to press', async () =
   instance.destroy();
 });
 
+test('a row is one row at every width, its cells named for the narrow layout to place (pages.adoc#findings)', async () => {
+  const { root, instance } = await openFindings();
+  assert.equal(root.querySelectorAll('.f-table table').length, 1, 'one table, and no second list beside it');
+  assert.deepEqual(rowsOf(root)[1].children.map((td) => td.className.split(' ').find((c) => c.startsWith('f-c-'))),
+    ['f-c-rank', 'f-c-severity', 'f-c-state', 'f-c-kind', 'f-c-service', 'f-c-title', 'f-c-impact']);
+  instance.destroy();
+});
+
 test('a change of the top bar keeps the filters, and no internal link carries them (pages.adoc#findings)', async () => {
   const api = await import('../../main/resources/public/assets/js/api.js');
   const { root, calls, instance } = await openFindings({ kind: 'slow-query', severity: 'medium', state: 'new', hideAcked: '1' });

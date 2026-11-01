@@ -486,13 +486,13 @@ export function render(root, ctx) {
   }
 
   const columns = [
-    { key: 'n', label: '#', sortable: false, width: '36px', render: (f) => h('span.muted', String(ranks.get(f.id))) },
-    { key: 'severity', label: 'Severity', sortable: false, width: '96px', render: (f) => severityCell(f) },
-    { key: 'state', label: 'State', sortable: false, width: '96px', render: (f) => stateChip(f.state) },
-    { key: 'kind', label: 'Kind', sortable: false, width: '112px', render: (f) => kindChip(f.kind) },
-    { key: 'service', label: 'Service', sortable: false, width: '150px', render: (f) => serviceChip(f.service) },
-    { key: 'title', label: 'Title', sortable: false, cls: 'wide', render: (f) => h('span.cell-ellipsis', { title: f.title }, f.title) },
-    { key: 'impact', label: 'Impact', align: 'right', sortable: false, width: '110px', render: (f) => impactOf(f) },
+    { key: 'n', label: '#', sortable: false, width: '36px', cls: 'f-c-rank', render: (f) => h('span.muted', String(ranks.get(f.id))) },
+    { key: 'severity', label: 'Severity', sortable: false, width: '96px', cls: 'f-c-severity', render: (f) => severityCell(f) },
+    { key: 'state', label: 'State', sortable: false, width: '96px', cls: 'f-c-state', render: (f) => stateChip(f.state) },
+    { key: 'kind', label: 'Kind', sortable: false, width: '112px', cls: 'f-c-kind', render: (f) => kindChip(f.kind) },
+    { key: 'service', label: 'Service', sortable: false, width: '150px', cls: 'f-c-service', render: (f) => serviceChip(f.service) },
+    { key: 'title', label: 'Title', sortable: false, cls: 'wide f-c-title', render: (f) => h('span.cell-ellipsis', { title: f.title }, f.title) },
+    { key: 'impact', label: 'Impact', align: 'right', sortable: false, width: '110px', cls: 'f-c-impact', render: (f) => impactOf(f) },
   ];
 
   /**
@@ -518,6 +518,8 @@ export function render(root, ctx) {
           ? ['No finding matches these filters. ', h('button.link-btn', { type: 'button', onclick: clearFilters }, 'Clear the filters')]
           : 'Nothing worth fixing ' + windowName() + '.'),
       });
+      // Below 720 px the stylesheet lays these same rows out as the Overview's (pages.adoc#findings).
+      node.classList.add('f-table');
       fill(body, node);
     }
     node.setRows(rows.filter((f) => passes(f, filters)));

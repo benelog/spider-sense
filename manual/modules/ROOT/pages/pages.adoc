@@ -100,6 +100,11 @@ That number is:
 A number that is no duration or percentage carries its unit word, as in `12 times`, `3 pending` or `+173 threads`.
 Each cell's title says the number in words, since the column mixes units: `1,234 occurrences`, `21 repeats (the median) × 228 affected requests`, `72.7 s in total`, `1 request waiting for a connection at the peak`, `+173 threads over the window`.
 
+Below 720 px the rows read as the Overview's finding rows, and the table does not scroll sideways.
+A row has the severity dot with the position under it, then the severity word and the state, kind and service chips, the title in bold, and the impact.
+The title wraps rather than being cut, and the column headers are left out.
+The row is the same row at every width: it opens the same evidence in place.
+
 A row click expands the row in place to show the evidence, in this order:
 
 * the `why` sentence;
@@ -108,6 +113,8 @@ A row click expands the row in place to show the evidence, in this order:
 * the schema block under it;
 * the `code` frames as a monospace list;
 * the `traces` as links to the trace page.
+
+The evidence never widens the table: a value with nowhere to break, such as a class name, wraps inside its cell.
 
 A `slow-endpoint` and a `slow-job` carry `hotSpans` and `breakdown` (xref:findings.adoc#time[Where the time went]).
 They are two rows of the numbers grid spanning its full width, rather than cells in it.
