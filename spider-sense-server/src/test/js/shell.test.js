@@ -2,13 +2,14 @@
 // (ui.adoc#urls, ui.adoc#keyboard, ui.adoc#recording), and the size of what a page loads (ui.adoc#size).
 import './browser-env.js';
 import { document, Element } from './fake-dom.js';
-import { test, before } from 'node:test';
+import { test, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { EventSourceStub } from '../../main/resources/public/assets/js/dev/shim.js';
 
 const JS = '../../main/resources/public/assets/js/';
-const settle = (ms = 20) => new Promise((r) => setTimeout(r, ms));
+/** One turn of the event loop: whatever is already queued has run, and it waits for nothing else. */
+const turn = () => new Promise((r) => setTimeout(r, 1));
 
 /** index.html's body as elements: tags, attributes and text, enough for app.js to find its controls. */
 function parseBody(html) {
@@ -44,10 +45,33 @@ globalThis.localStorage = { getItem: (key) => (stored.has(key) ? stored.get(key)
 const documentListeners = {};
 document.addEventListener = (type, fn) => { (documentListeners[type] ||= []).push(fn); };
 
-/** The Live period's timer, kept so a test can run a tick without waiting five seconds. */
+/**
+ * The Live period's timer, kept so a test can run a tick without waiting five seconds, and not
+ * started: on a loaded machine a tick of its own would land in the middle of a test that counts reads.
+ */
 let liveInterval = null;
 const realSetInterval = globalThis.setInterval;
-globalThis.setInterval = (fn, ms) => { if (ms === 5000) liveInterval = fn; return realSetInterval(fn, ms); };
+globalThis.setInterval = (fn, ms) => {
+  if (ms !== 5000) return realSetInterval(fn, ms);
+  liveInterval = fn;
+  return 0;
+};
+
+/** Requests the mock has not answered yet, counted under whatever a test wraps round its fetch. */
+let out = 0;
+
+function countRequests() {
+  const answer = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    out++;
+    try { return await answer(url, init); } finally { out--; }
+  };
+}
+
+/** Until the page has what it asked for: nothing out, for the two turns an answer takes to paint and ask again. */
+async function quiet() {
+  for (let calm = 0; calm < 2; calm = out ? 0 : calm + 1) await turn();
+}
 
 let api, router;
 
@@ -55,15 +79,29 @@ before(async () => {
   parseBody(readFileSync(new URL('../../main/resources/public/index.html', import.meta.url), 'utf8'));
   const log = console.log;
   console.log = () => {};          // the mock announces itself
+  // Its clock stays off. Every three seconds it makes traces, whose tingles reach the badge in the
+  // middle of a test, and drops the traces an hour old, all of them under a test's `Date.now` an
+  // hour on. So the tingles here are the ones a test dispatches, and the traces those of the import.
+  const clock = globalThis.setInterval;
+  globalThis.setInterval = () => 0;
   await import(JS + 'dev/mock.js');
+  globalThis.setInterval = clock;
   console.log = log;
+  countRequests();
   api = await import(JS + 'api.js');
   router = await import(JS + 'router.js');
   await import(JS + 'app.js');
-  for (let waited = 0; !document.getElementById('main').children.length; waited += 10) {
-    if (waited > 2000) assert.fail('timed out waiting for the shell to boot');
-    await settle(10);
-  }
+  await until(() => document.getElementById('main').children.length, 'the shell to boot');
+});
+
+/** Each test starts with nothing on its way from the last one and nothing on the badge. */
+beforeEach(async () => {
+  await quiet();
+  const badge = document.getElementById('tingle-badge');
+  if (badge.hidden) return;
+  followEntry();
+  await until(() => badge.hidden, 'the badge to reset');
+  await quiet();
 });
 
 function navHref(path) {
@@ -79,11 +117,15 @@ test('the sidebar\'s links carry the service, the range, Live and the chart the 
   assert.equal(navHref('/traces'), '#/traces', 'a link names only what differs from the defaults');
 });
 
-/** Waits until `done()` holds, as the mock answers on its own time; fails after two seconds. */
+/**
+ * Waits until `done()` holds, as the mock answers on its own time. The bound is for a page that
+ * never gets there, however loaded the machine, and on `performance.now`, since a test moves `Date.now`.
+ */
 async function until(done, what) {
-  for (let waited = 0; !done(); waited += 10) {
-    if (waited > 2000) assert.fail('timed out waiting for ' + what);
-    await settle(10);
+  const giveUp = performance.now() + 30_000;
+  while (!done()) {
+    if (performance.now() > giveUp) assert.fail('timed out waiting for ' + what);
+    await turn();
   }
 }
 
@@ -214,7 +256,7 @@ test('an endpoint, query or error page shows its service once it has it, and the
     await until(() => filter().value === own, 'the page\'s own service again');
     chooseService('');
     assert.equal(location.hash, list, 'All services, from ' + hash);
-    await settle(40);
+    await quiet();
   }
   follow('#/');
 });
@@ -251,7 +293,7 @@ test('Since start and the marks made are offered, and a mark range reaches the p
 
 test('the first paint under a mark waits for the marks, as under all it waits for the status (ui.adoc#top-bar)', async () => {
   follow('#/');
-  await settle(80);
+  await quiet();
   const made = await api.createMark({ name: 'fresh' });  // a mark this page has not read yet
   const served = globalThis.fetch;
   const asked = [];
@@ -259,17 +301,20 @@ test('the first paint under a mark waits for the marks, as under all it waits fo
   const held = new Promise((resolve) => { release = resolve; });
   globalThis.fetch = async (url, init) => {
     asked.push(String(url));
-    if (String(url).startsWith('/api/marks')) await held;
-    return served(url, init);
+    if (!String(url).startsWith('/api/marks')) return served(url, init);
+    await held;
+    const answer = await served(url, init);
+    asked.push('the marks answered');
+    return answer;
   };
+  const logsRead = () => asked.findIndex((u) => u.startsWith('/api/logs'));
   try {
     follow('#/logs?range=mark:fresh');
-    await settle(40);
-    assert.equal(asked.filter((u) => u.startsWith('/api/logs')).length, 0, 'no read went out with a window nobody knows');
     assert.deepEqual(asked.filter((u) => u.startsWith('/api/marks')), ['/api/marks?limit=500']);
     release();
-    await until(() => asked.some((u) => u.startsWith('/api/logs')), 'the logs read');
-    const from = new URLSearchParams(asked.find((u) => u.startsWith('/api/logs')).split('?')[1]).get('from');
+    await until(() => logsRead() >= 0, 'the logs read');
+    assert.ok(asked.slice(0, logsRead()).includes('the marks answered'), 'no read went out with a window nobody knows: ' + asked.join(' '));
+    const from = new URLSearchParams(asked[logsRead()].split('?')[1]).get('from');
     assert.equal(+from, made.at, 'the window starts at the mark');
     assert.equal(rangeSelect().value, 'mark:fresh');
     assert.ok(rangeLabels().includes('Since fresh'));
@@ -283,7 +328,7 @@ test('the first paint under a mark waits for the marks, as under all it waits fo
 test('a mark that is gone, or a service with no start, stays in the select, and the page shows the default window (ui.adoc#top-bar)', async () => {
   follow('#/?range=mark:gone');
   await until(() => rangeSelect().value === 'mark:gone', 'the range');
-  await settle(40);
+  await quiet();
   assert.equal(rangeLabels().at(-1), 'gone (not seen), last 15 min');
   assert.match(rangeSelect().title, /^gone \(not seen\), last 15 min\. Time range/);
   const win = api.windowFor();
@@ -304,13 +349,13 @@ test('a mark that is gone, or a service with no start, stays in the select, and 
 test('the keys step from a mark to the nearest preset, and the range never names a mark again (ui.adoc#keyboard)', async () => {
   follow('#/?range=start');
   await until(() => rangeSelect().value === 'start', 'the range');
-  await settle(40);
+  await quiet();
   // The mock's newest start is a little under 15 minutes old.
   press(']');
   assert.equal(location.hash, '#/', '15 minutes, the default range, which the hash leaves out');
   follow('#/?range=start');
   await until(() => rangeSelect().value === 'start', 'the range');
-  await settle(40);
+  await quiet();
   press('[');
   assert.equal(location.hash, '#/?range=5m');
   follow('#/');
@@ -328,7 +373,7 @@ test('a mark range reads the start of a page\'s own service, and asks again once
     await until(() => asked.filter((u) => u.startsWith('/api/queries/')).length === 2, 'the second read');
     const last = asked.filter((u) => u.startsWith('/api/queries/')).pop();
     assert.equal(+new URLSearchParams(last.split('?')[1]).get('from'), own.at);
-    await settle(40);
+    await quiet();
     assert.equal(rangeSelect().value, 'start');
   } finally {
     globalThis.fetch = served;
@@ -340,7 +385,6 @@ test('Try again after the server came back brings the foot and the service filte
   const served = globalThis.fetch;
   const foot = () => document.getElementById('foot-mode').textContent;
   const offered = () => document.getElementById('service-select').options.map((o) => o.textContent);
-  await settle(80);                  // the mock's answers still on their way, which a new read would share
   globalThis.fetch = () => Promise.reject(new TypeError('Failed to fetch'));
   try {
     follow('#/errors');
@@ -388,13 +432,12 @@ test('the badge counts the feed\'s rows since the last reset, not the occurrence
   await until(() => main().querySelector('tbody'), 'the Errors page');
   const badge = document.getElementById('tingle-badge');
   const tingle = (over) => ({ kind: 'slow-query', at: Date.now(), service: 'silk-bookstore', title: 'SELECT books', detail: '', traceId: 'a1b2', ...over });
-  const start = Number(badge.textContent) || 0;
   for (let i = 0; i < 5; i++) stream.dispatch('tingle', tingle({ traceId: 'a' + i }));
-  assert.equal(Number(badge.textContent), start + 1, 'five repeats are one row');
+  assert.equal(badge.textContent, '1', 'five repeats are one row');
   stream.dispatch('tingle', tingle({ kind: 'error' }));
   stream.dispatch('tingle', tingle({ service: 'spring-orders' }));
   stream.dispatch('tingle', tingle({ title: 'SELECT authors' }));
-  assert.equal(Number(badge.textContent), start + 4, 'another kind, service or title is another row');
+  assert.equal(badge.textContent, '4', 'another kind, service or title is another row');
 });
 
 /** The tingles entry followed, as a click on it is: its own href, which the shell keeps carrying the query. */
@@ -449,29 +492,29 @@ test('a repeat after a reset counts again (ui.adoc#tingle-badge)', async () => {
   const badge = document.getElementById('tingle-badge');
   const again = { kind: 'error', at: Date.now(), service: 'spring-orders', title: 'GET /b', detail: '', traceId: 'a1b2' };
   stream.dispatch('tingle', again);
-  assert.equal(badge.textContent, '1', 'the row shown before is new again');
   followEntry();
   await until(() => badge.hidden, 'the feed to be shown');
+  stream.dispatch('tingle', again);
+  assert.equal(badge.textContent, '1', 'the row shown before is new again');
 });
 
 test('the tingles entry leaves the count alone when the Overview cannot show the feed (ui.adoc#tingle-badge)', async () => {
   const served = globalThis.fetch;
   follow('#/errors');
   await until(() => main().querySelector('tbody'), 'the Errors page');
-  await settle(80);
+  await quiet();
   stream.dispatch('tingle', { kind: 'error', at: Date.now(), service: 'spring-orders', title: 'GET /c', detail: '', traceId: 'a1b2' });
   globalThis.fetch = async (url, init) => (String(url).startsWith('/api/overview')
     ? new Response('{"error":"no"}', { status: 500 }) : served(url, init));
   try {
     followEntry();
     await until(() => main().querySelector('.error-box'), 'the error box');
-    await settle();
+    await quiet();
     assert.equal(document.getElementById('tingle-badge').hidden, false);
   } finally {
     globalThis.fetch = served;
     follow('#/');
   }
-  await settle(80);
 });
 
 /** A key pressed on the page, outside any field. */
@@ -540,29 +583,28 @@ test('a browser that refuses storage keeps Live on, and a press lasts as long as
 test('a hidden tab runs no Live tick, and shown again refreshes at once (ui.adoc#top-bar)', async () => {
   follow('#/errors');
   await until(() => main().querySelector('tbody'), 'the errors');
-  await settle(80);
+  await quiet();
   const served = globalThis.fetch;
   const asked = [];
   globalThis.fetch = (url, init) => { asked.push(String(url)); return served(url, init); };
+  const visibilityChanged = () => { for (const fn of documentListeners.visibilitychange) fn({}); };
   try {
     document.hidden = true;
     liveInterval();
-    await settle(20);
     assert.deepEqual(asked, [], 'a hidden tab asks nothing');
-    for (const fn of documentListeners.visibilitychange) fn({});
+    visibilityChanged();
     assert.deepEqual(asked, [], 'and hiding it asks nothing either');
 
     document.hidden = false;
-    for (const fn of documentListeners.visibilitychange) fn({});
+    visibilityChanged();
+    assert.ok(asked.length, 'a tick asks as it runs, so the empty lists above say it asked nothing, not nothing yet');
     await until(() => asked.some((u) => u.startsWith('/api/errors')), 'the refresh');
     assert.ok(asked.some((u) => u.startsWith('/api/status')));
 
-    asked.length = 0;
     follow('#/errors?live=0');
-    await settle(40);
+    await quiet();
     asked.length = 0;
-    for (const fn of documentListeners.visibilitychange) fn({});
-    await settle(20);
+    visibilityChanged();
     assert.deepEqual(asked, [], 'with Live off the page stays as it is');
   } finally {
     document.hidden = false;
@@ -581,7 +623,7 @@ test('with Live off, as of says when the page asked, and reads the data again, o
     for (const [hash, read] of [['#/errors', '/api/errors'], ['#/traces/' + traceId, '/api/traces/'], ['#/scatter', '/api/scatter'], ['#/logs', '/api/logs']]) {
       follow(hash + '?live=0');
       await until(() => !asOf.hidden, 'as of on ' + hash);
-      await settle(60);
+      await quiet();
       assert.match(asOf.textContent, /^as of \d\d:\d\d:\d\d$/);
       asked.length = 0;
       const realNow = Date.now;
