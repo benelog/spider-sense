@@ -20,7 +20,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -665,7 +665,8 @@ function publishedStatus(status) {
 const MAX_METRICS_PER_SERVICE = 120;
 const CONCURRENCY = 4;
 
-async function capture(opts) {
+/** Writes answer.csv, and returns the manifest, whose keys say what the page holds. */
+export async function capture(opts) {
   const url = (opts.url || 'http://127.0.0.1:4090').replace(/\/$/, '');
   const info = JSON.parse(readFileSync(resolve(root, opts.recording || join(DATA, 'recording.json')), 'utf8'));
   const { from, to } = info.window;
@@ -795,6 +796,7 @@ async function capture(opts) {
   writeFileSync(csvOf(opts, table), csv);
   console.log('captured ' + answers.size + ' answers, ' + services.length + ' services, into ' + csvOf(opts, table)
     + ' (' + (csv.length / 1024).toFixed(0) + ' KB)');
+  return manifest;
 }
 
 // --- the agent demo ------------------------------------------------------------
@@ -1122,35 +1124,40 @@ function assembleAgentDemo(out, source) {
 
 // --- main --------------------------------------------------------------------
 
-const opts = options(process.argv.slice(3));
-if (opts.dolthub) {
-  const [owner, database] = opts.dolthub.split('/');
-  if (owner && database) Object.assign(DOLTHUB, { owner, database });
-}
-if (opts.branch) DOLTHUB.branch = opts.branch;
-
-const command = process.argv[2];
-try {
-  if (command === 'export') exportTables(opts);
-  else if (command === 'push') await push(opts);
-  else if (command === 'pull') await pull(opts);
-  else if (command === 'load') await load(opts);
-  else if (command === 'capture') await capture(opts);
-  else if (command === 'agent-push') await agentPush(opts);
-  else if (command === 'assemble') await assemble(opts);
-  else {
-    console.error([
-      'usage: demo-site.mjs export --db=<h2 path> --since=<ms> --until=<ms> [--from=<ms> --to=<ms>] [--jar=] [--tables=<dir>]',
-      '       demo-site.mjs load --db=<h2 path> [--url=<spider sense>] [--jar=] [--tables=<dir>]',
-      '       demo-site.mjs capture [--url=<spider sense>] [--recording=<file>] [--tables=<dir>]',
-      '       demo-site.mjs push [--only=<table,...>] [--tables=<dir>] [--dolthub=owner/database] [--branch=]   (DOLTHUB_TOKEN)',
-      '       demo-site.mjs pull [--tables=<dir>] [--recording=<file>] [--ref=<branch or commit>]',
-      '       demo-site.mjs agent-push [--dir=build/agent-demo] [--dry-run] [--dolthub=owner/database] [--branch=]   (DOLTHUB_TOKEN)',
-      '       demo-site.mjs assemble [<out dir>] [--dolthub=owner/database] [--ref=<branch or commit>]',
-    ].join('\n'));
-    process.exit(2);
+async function main() {
+  const opts = options(process.argv.slice(3));
+  if (opts.dolthub) {
+    const [owner, database] = opts.dolthub.split('/');
+    if (owner && database) Object.assign(DOLTHUB, { owner, database });
   }
-} catch (e) {
-  console.error('demo-site: ' + (e && e.message ? e.message : e));
-  process.exit(1);
+  if (opts.branch) DOLTHUB.branch = opts.branch;
+
+  const command = process.argv[2];
+  try {
+    if (command === 'export') exportTables(opts);
+    else if (command === 'push') await push(opts);
+    else if (command === 'pull') await pull(opts);
+    else if (command === 'load') await load(opts);
+    else if (command === 'capture') await capture(opts);
+    else if (command === 'agent-push') await agentPush(opts);
+    else if (command === 'assemble') await assemble(opts);
+    else {
+      console.error([
+        'usage: demo-site.mjs export --db=<h2 path> --since=<ms> --until=<ms> [--from=<ms> --to=<ms>] [--jar=] [--tables=<dir>]',
+        '       demo-site.mjs load --db=<h2 path> [--url=<spider sense>] [--jar=] [--tables=<dir>]',
+        '       demo-site.mjs capture [--url=<spider sense>] [--recording=<file>] [--tables=<dir>]',
+        '       demo-site.mjs push [--only=<table,...>] [--tables=<dir>] [--dolthub=owner/database] [--branch=]   (DOLTHUB_TOKEN)',
+        '       demo-site.mjs pull [--tables=<dir>] [--recording=<file>] [--ref=<branch or commit>]',
+        '       demo-site.mjs agent-push [--dir=build/agent-demo] [--dry-run] [--dolthub=owner/database] [--branch=]   (DOLTHUB_TOKEN)',
+        '       demo-site.mjs assemble [<out dir>] [--dolthub=owner/database] [--ref=<branch or commit>]',
+      ].join('\n'));
+      process.exit(2);
+    }
+  } catch (e) {
+    console.error('demo-site: ' + (e && e.message ? e.message : e));
+    process.exit(1);
+  }
 }
+
+// Imported, as replay.test.js imports `capture`, it runs nothing.
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

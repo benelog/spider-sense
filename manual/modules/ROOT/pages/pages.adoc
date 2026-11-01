@@ -187,6 +187,7 @@ It shows people what xref:marks-and-compare.adoc#compare[compare] gives an agent
 A bar above the content holds the *Before* and *After* selects, the *Until* select, and a *Compare* button.
 Before and After list the marks of `GET /api/marks` newest first as `name · time · service`, the automatic `start` marks among them.
 Until lists the same marks plus `now`, which is the default.
+A recording lists only what it holds, and no Until (xref:ui.adoc#recording[The recording]).
 The three selectors live in the hash query, so a comparison can be shared as a URL.
 When both are set, the page fetches `GET /api/compare?before&after&until&service`.
 When the URL leaves a window out, the page fills it from a default pair, the newer mark as After and the older as Before, and never replaces a window the URL names.

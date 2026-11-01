@@ -200,7 +200,7 @@ With no span in storage, `oldest.span` is `0` and `all` is the last 15 minutes.
 `to` is now, and Live moves it.
 The marks are re-read as the status is, and under a mark the page waits for them, so a restart moves `Since start` at the next refresh.
 A mark that no longer exists, or a service with no `start`, stays selected as `<name> (not seen), last 15 min`, as the service filter's does, and the page shows the last 15 minutes, which is what the select says.
-A recording offers its one preset and no mark.
+A recording offers its one preset and no mark, and the Compare page only the comparisons it holds (<<recording>>).
 
 Editor::
 A select of *Open code in IntelliJ IDEA*, the default, or *Open code in VS Code*: what a code frame link opens, on the Findings page and the error page (xref:pages.adoc#code-frames[Code frames]).
@@ -494,6 +494,7 @@ Some answers are queried from the tables of xref:storage.adoc#schema[Storage] an
 
 Everything else is read from the `answer` table by path and query, without `from` and `to`.
 A request whose filters were not recorded falls back to the nearest recorded answer, dropping one filter at a time, and logs the substitution, as a warning when the filter dropped is `service`, since that means a capture is missing.
+A comparison's `before`, `after` and `until` are its windows, not filters, so none of them is ever dropped.
 A `format=text` answer is replied as the text it was captured as.
 
 The recording freezes `Date.now()` at the end of the window.
@@ -504,6 +505,13 @@ It replaces `EventSource` with one that never emits, and hides Live and Clear da
 Live stays off: `L` does nothing, a `live=` in the URL is dropped from it, no `as of` shows, and the `?` dialog leaves `L` out, so the recording never polls DoltHub for answers that cannot change.
 It puts one line above the top bar saying when the recording was made and what it holds (the four example applications and the load generator), where to start (Findings, or the agent demos of Claude Code and Codex over the same recording), and a link to the database.
 It is the one page of the UI that makes external requests, since the database is what it shows.
+
+The Compare page offers only the comparisons the recording holds.
+`capture` asks by mark name, never with `until`, and keeps no refusal, so a pair of marks has an answer only when the server answered it.
+Before lists the marks that open a pair the recording holds, After the marks held with the chosen Before, and Until is not shown.
+A `start` mark that shares its name with others, a reversed pair and a mark against itself are therefore not offered.
+A link can still name them, and the page keeps what of it has an answer.
+An `until` goes from the hash, an After with no answer gives way to the newest After held with that Before, and a Before with none to the default pair.
 
 `scripts/demo-site.mjs assemble` copies `public/` into one directory with `data-dolthub` set on `index.html`.
 That directory is the static demo the manual publishes at `/demo`.

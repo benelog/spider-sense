@@ -92,8 +92,9 @@ if (preset) {
   RANGES.splice(0, RANGES.length, preset);
 }
 
-const FALLBACK = ['beforeId', 'before', 'q', 'minMs', 'maxMs', 'traceId', 'severity', 'status', 'endpointId',
-  'step', 'rate', 'until', 'hideAcked', 'sort', 'limit', 'service'];
+// A comparison's `before`, `after` and `until` are its windows, not filters: another window is another question.
+const FALLBACK = ['beforeId', 'q', 'minMs', 'maxMs', 'traceId', 'severity', 'status', 'endpointId',
+  'step', 'rate', 'hideAcked', 'sort', 'limit', 'service'];
 
 function keyOf(path, params) {
   const names = [...params.keys()].sort();
@@ -414,6 +415,11 @@ shimFetch(async (u, method) => {
 // neither Live nor Clear data is offered; the shell ignores `L` and `live=` too.
 globalThis.EventSource = EventSourceStub;
 state.recording = true;
+// The comparisons capture kept, all of them by mark name: what Compare offers (ui.adoc#recording).
+state.recordedPairs = [...keys].flatMap((key) => {
+  const pair = /^\/api\/compare\?after=([^&]*)&before=([^&]*)$/.exec(key);
+  return pair ? [{ before: pair[2], after: pair[1] }] : [];
+});
 for (const id of ['live-toggle', 'clear-data-btn']) {
   const control = document.getElementById(id);
   if (control) control.hidden = true;

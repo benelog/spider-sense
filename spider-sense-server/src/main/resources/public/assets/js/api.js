@@ -28,6 +28,8 @@ export const state = {
   marks: [],
   /** Set by dev/replay.js: a recording has no Live (ui.adoc#recording). */
   recording: false,
+  /** Set by dev/replay.js: the `{ before, after }` a recording holds a comparison of; a server answers any (ui.adoc#recording). */
+  recordedPairs: null,
 };
 
 /** The part of the hash query every internal link carries. */

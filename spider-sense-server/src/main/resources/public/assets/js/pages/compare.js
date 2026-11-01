@@ -112,6 +112,28 @@ function markOptions(marks) {
 }
 
 /**
+ * What the selects offer and what of the hash stands. A server answers every pair or says why not,
+ * so that is every mark. A recording answers the pairs it holds, and none with an Until
+ * (ui.adoc#recording): a Before keeps the newest After held for it, and a Before with none leaves
+ * the windows to the default pair.
+ */
+function offered(options, q) {
+  const pairs = api.state.recordedPairs;
+  if (!pairs) return { marks: options, befores: options, afters: () => options, untils: options, asked: q };
+  const held = (test) => options.filter((o) => pairs.some((p) => test(p, o.value)));
+  const afters = (before) => held((p, value) => p.before === before && p.after === value);
+  const kept = afters(q.before);
+  const after = kept.some((o) => o.value === q.after) ? q.after : (kept[0] || {}).value;
+  return {
+    marks: held((p, value) => p.before === value || p.after === value),
+    befores: held((p, value) => p.before === value),
+    afters,
+    untils: [],
+    asked: after ? { before: q.before, after, scope: q.scope } : {},
+  };
+}
+
+/**
  * The pair the page takes when the URL names no window (pages.adoc#compare), from `options`
  * newest first: the two newest marks somebody made, or else the two newest `start` marks of one
  * service, its previous run and this one. Services that started together make no such pair.
@@ -136,11 +158,13 @@ export function render(root, ctx) {
   const afterSelect = h('select', { 'aria-label': 'After' });
   const untilSelect = h('select', { 'aria-label': 'Until' });
   const compareBtn = h('button.btn.btn-primary', { type: 'button', onclick: () => apply() }, 'Compare');
+  const untilLabel = h('label', h('span', 'Until'), untilSelect);
+  untilLabel.hidden = !!api.state.recordedPairs;
 
   const bar = h('div.querybar.cmp-bar',
     h('label', h('span', 'Before'), beforeSelect),
     h('label', h('span', 'After'), afterSelect),
-    h('label', h('span', 'Until'), untilSelect),
+    untilLabel,
     compareBtn);
 
   const windows = h('div.cmp-windows');
@@ -166,29 +190,30 @@ export function render(root, ctx) {
 
   /** The three selects, and the default pair for a window the hash does not name. */
   function paintSelects() {
-    const options = markOptions(api.state.marks || []);
     const q = ctx.query();
-    const known = new Set(options.map((o) => o.value));
-    const fillMarkSelect = (node, chosen, extra) => {
+    const { marks, befores, afters, untils, asked } = offered(markOptions(api.state.marks || []), q);
+    const fillMarkSelect = (node, chosen, list, extra) => {
       // a selector from the hash that no mark carries is still shown, as it was typed
-      const typed = chosen && !known.has(chosen) && chosen !== 'now' ? [[chosen, chosen]] : [];
+      const known = list.some((o) => o.value === chosen);
+      const typed = chosen && !known && chosen !== 'now' ? [[chosen, chosen]] : [];
       // rebuilt only when the marks changed, so a Live tick leaves an open list alone
-      fillOptions(node, [...extra, ...options.map((o) => [o.value, o.label]), ...typed]);
+      fillOptions(node, [...extra, ...list.map((o) => [o.value, o.label]), ...typed]);
       node.value = chosen || '';
     };
-    const pair = defaultPair(options, api.state.service);
-    const before = q.before || pair.before;
-    const after = q.after || pair.after;
-    const until = q.until || 'now';
+    const pair = defaultPair(marks, api.state.service);
+    const before = asked.before || pair.before;
+    const after = asked.after || pair.after;
+    const until = asked.until || 'now';
     // The default pair's service, which the URL keeps with the pair; the top bar's goes first.
-    const scope = api.state.service ? '' : (q.before || q.after ? q.scope || '' : pair.scope);
-    fillMarkSelect(beforeSelect, before, []);
-    fillMarkSelect(afterSelect, after, []);
-    fillMarkSelect(untilSelect, until, [['now', 'now']]);
+    const scope = api.state.service ? '' : (asked.before || asked.after ? asked.scope || '' : pair.scope);
+    fillMarkSelect(beforeSelect, before, befores, []);
+    fillMarkSelect(afterSelect, after, afters(before), []);
+    fillMarkSelect(untilSelect, until, untils, [['now', 'now']]);
     const hasBothMarks = !!(before && after);
     compareBtn.disabled = !hasBothMarks;
-    // the default pair is a choice like any other: it belongs in the URL
-    if (hasBothMarks && (!q.before || !q.after)) {
+    // the default pair is a choice like any other: it belongs in the URL, and what a recording
+    // does not hold goes from it, as its `live=` does (ui.adoc#recording)
+    if (hasBothMarks && (q.before !== before || q.after !== after || (q.until || 'now') !== until)) {
       writingDefaultSelectors = true;
       router.setQuery({ before, after, until, scope }, { defaults: { until: 'now' } });
       writingDefaultSelectors = false;
