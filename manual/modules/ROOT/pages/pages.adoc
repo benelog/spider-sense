@@ -242,7 +242,8 @@ Nodes within a column are ordered by the mean row of their callers in earlier co
 The rows are 96 px apart, except where a gap between two of them needs more for the edges that run through it (<<map-edges,below>>).
 A node with no caller in an earlier column comes after the ones that have one, by name.
 So a service's database sits level with it and most edges stay short, and the order depends on the nodes and the edges alone, not on the order the API lists them.
-The layout, the lanes of the edges and the places of their labels are computed once per set of nodes and edges and kept while Live refreshes the numbers, so nothing jumps.
+The layout, the lanes of the edges and the places of their labels are computed once per set of nodes and edges and kept while Live refreshes the numbers, so no node jumps.
+A label whose text outgrows the width it was placed for, as a count gains a digit or an edge its first errors, would touch a neighbour where it is, so every label is placed again on the curves it has, and a refresh that widens no label moves none.
 An edge that appears or leaves the window, which can move a service to another column, lays the map out again.
 
 [#map-nodes]

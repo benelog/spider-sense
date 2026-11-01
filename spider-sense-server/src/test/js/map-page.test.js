@@ -277,10 +277,11 @@ test('Live keeps the layout and the size, and renumbers what it drew', async () 
   const drawnEdges = () => root.querySelectorAll('g.map-edge').map((g) => g.querySelector('path').getAttribute('d'));
   const labelPlaces = () => root.querySelectorAll('text.map-edge-label').map((t) => t.getAttribute('x') + ',' + t.getAttribute('y'));
   const [paths, places] = [drawnEdges(), labelPlaces()];
+  // Counts that keep their digits, so no label is wider than it was placed for.
   answer = {
     ...map,
     nodes: [...map.nodes].reverse(),
-    edges: map.edges.map((e) => ({ ...e, calls: e.calls + 7 })).reverse(),
+    edges: map.edges.map((e) => ({ ...e, calls: e.calls + 4 })).reverse(),
   };
   await instance.refresh();
   await settle();
@@ -289,7 +290,7 @@ test('Live keeps the layout and the size, and renumbers what it drew', async () 
   assert.deepEqual(sizeOf(svg), size);
   assert.deepEqual(drawnEdges(), paths, 'every lane stays where it was');
   assert.deepEqual(labelPlaces(), places, 'and so does every label');
-  assert.match(edgeTitleOf(root, 'user', 'svc:load-gen'), /^10 calls/);
+  assert.match(edgeTitleOf(root, 'user', 'svc:load-gen'), /^7 calls/);
   instance.destroy();
 });
 
@@ -377,6 +378,56 @@ test('Live keeps a band where it is and renumbers what it says', async () => {
   assert.equal(bandOf(root, 'user\u0000out'), out, 'the same band');
   assert.equal(out.querySelector('path').getAttribute('d'), d);
   assert.equal(out.getAttribute('aria-label').split('\n')[1], 'Clients → s00: 107 calls');
+  instance.destroy();
+});
+
+/** The boxes of the labels on the page, each as wide as its edge's text, and of the nodes. */
+function labelBoxes(root, map) {
+  const texts = root.querySelectorAll('text.map-edge-label');
+  const nodes = root.querySelectorAll('g.map-node').map(boxOf).map((o) => ({ id: o.id, left: o.x, right: o.x + 200, top: o.y, bottom: o.y + 64 }));
+  const labels = map.edges.map((e, i) => {
+    const x = Number(texts[i].getAttribute('x')), y = Number(texts[i].getAttribute('y')) - 3.5, half = page.labelWidth(e) / 2;
+    return { id: e.from + ' to ' + e.to, left: x - half, right: x + half, top: y - 7, bottom: y + 7 };
+  });
+  return { labels, nodes };
+}
+
+const touches = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+test('a label that outgrows the width it was placed for is placed again, clear of its neighbours, and no node moves', async () => {
+  const map = realMap();
+  const { root, instance } = await open(map);
+  const svg = svgOf(root);
+  const nodesBefore = root.querySelectorAll('g.map-node').map((g) => g.getAttribute('transform'));
+  const labelPlaces = () => root.querySelectorAll('text.map-edge-label').map((t) => t.getAttribute('x') + ',' + t.getAttribute('y'));
+  const before = labelPlaces();
+  const grow = (e) => (e.from === 'svc:spring-orders' && e.to === 'svc:silk-bookstore' ? { ...e, calls: 34800, errors: 1234 } : e);
+  answer = { ...map, edges: map.edges.map(grow) };
+  await instance.refresh();
+  await settle();
+  const grown = { ...map, edges: map.edges.map(grow) };
+  assert.equal(svgOf(root), svg, 'the same drawing');
+  assert.deepEqual(root.querySelectorAll('g.map-node').map((g) => g.getAttribute('transform')), nodesBefore, 'no node moves');
+  const { labels, nodes } = labelBoxes(root, grown);
+  labels.forEach((a, i) => {
+    for (const b of labels.slice(i + 1)) assert.equal(touches(a, b), false, a.id + ' touches ' + b.id);
+    for (const o of nodes) assert.equal(touches(a, o), false, a.id + ' touches ' + o.id);
+  });
+  const moved = labelPlaces().filter((place, i) => place !== before[i]).length;
+  assert.ok(moved > 0, 'the wider label, or a neighbour, took another place');
+  const halo = root.querySelectorAll('g.map-edge-label-g')[map.edges.findIndex((e) => e.from === 'svc:spring-orders' && e.to === 'svc:silk-bookstore')].querySelector('rect');
+  const text = root.querySelectorAll('text.map-edge-label')[map.edges.findIndex((e) => e.from === 'svc:spring-orders' && e.to === 'svc:silk-bookstore')];
+  assert.equal(Number(halo.getAttribute('y')), Number(text.getAttribute('y')) - 3.5 - 7, 'the halo moved with its text');
+  // The same numbers again, and a count that gains no digit: nothing moves.
+  const placed = labelPlaces();
+  await instance.refresh();
+  await settle();
+  assert.deepEqual(labelPlaces(), placed, 'a refresh that changes nothing moves no label');
+  answer = { ...grown, edges: grown.edges.map((e) => ({ ...e, calls: e.calls + 1 })) };
+  await instance.refresh();
+  await settle();
+  assert.deepEqual(labelPlaces(), placed, 'a count that keeps its width moves no label');
+  assert.match(edgeTitleOf(root, 'svc:spring-orders', 'svc:silk-bookstore'), /^34,801 calls/);
   instance.destroy();
 });
 

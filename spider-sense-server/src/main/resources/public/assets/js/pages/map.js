@@ -703,6 +703,7 @@ export function render(root, ctx) {
   let data = null;
   let layoutKey = null;
   let placed = null;
+  let labelled = [];   // the labels on their curves, each with the width it was last placed for
   let drawerChart = null;
   const nodeRefs = new Map();
   const edgeRefs = new Map();
@@ -860,7 +861,7 @@ export function render(root, ctx) {
     svg.appendChild(nodeLayer);
     svg.appendChild(labelLayer);
 
-    const labelled = edges.filter((e) => curves.has(edgeKey(e)))
+    labelled = edges.filter((e) => curves.has(edgeKey(e)))
       .map((e) => ({ key: edgeKey(e), curve: curves.get(edgeKey(e)), width: labelWidth(e) }));
     const labels = placeLabels(labelled, nodeBoxes());
     for (const e of edges) {
@@ -897,14 +898,37 @@ export function render(root, ctx) {
     }, svgElement('title', {}, edgeTitle(e)));
     g.appendChild(path);
     const labelG = svgElement('g', { class: 'map-edge-label-g' + (e.errors ? ' is-bad' : '') });
-    const halo = svgElement('rect', { class: 'map-edge-halo', x: at.x - 20, y: at.y - LABEL_H / 2, width: 40, height: LABEL_H, rx: 3 });
-    const label = svgElement('text', { class: 'map-edge-label', x: at.x, y: at.y + 3.5, 'text-anchor': 'middle' },
+    const halo = svgElement('rect', { class: 'map-edge-halo', width: 40, height: LABEL_H, rx: 3 });
+    const label = svgElement('text', { class: 'map-edge-label', 'text-anchor': 'middle' },
       svgElement('tspan', {}, count(e.calls)),
       e.errors ? svgElement('tspan', { class: 'map-edge-err', dx: '5' }, count(e.errors) + ' err') : null);
     labelG.appendChild(halo);
     labelG.appendChild(label);
-    edgeRefs.set(edgeKey(e), { g, labelG, path, label, halo });
+    const ref = { g, labelG, path, label, halo };
+    moveLabel(ref, at);
+    edgeRefs.set(edgeKey(e), ref);
     return { edge: g, label: labelG };
+  }
+
+  /** Puts a label's text and halo at `at`, the middle of the text on its edge. */
+  function moveLabel(ref, at) {
+    ref.label.setAttribute('x', at.x);
+    ref.label.setAttribute('y', at.y + 3.5);
+    ref.halo.setAttribute('x', at.x - 20);
+    ref.halo.setAttribute('y', at.y - LABEL_H / 2);
+  }
+
+  /**
+   * Places every label again, on the curves it has, when one has outgrown the width it was placed
+   * for, as a count gains a digit or an edge its first errors: the text would touch a neighbour
+   * where it was. No node moves. A refresh that widens no label leaves them all where they are.
+   */
+  function replaceLabels(edges) {
+    const widths = new Map(edges.map((e) => [edgeKey(e), labelWidth(e)]));
+    if (!labelled.some(({ key, width }) => widths.get(key) > width)) return;
+    for (const label of labelled) label.width = widths.get(label.key) ?? label.width;
+    const points = placeLabels(labelled, nodeBoxes());
+    for (const [key, at] of points) if (edgeRefs.has(key)) moveLabel(edgeRefs.get(key), at);
   }
 
   /** The halo is as wide as the laid-out text needs, and only as high as a lane allows. */
@@ -1076,8 +1100,9 @@ export function render(root, ctx) {
       ref.label.replaceChildren(
         svgElement('tspan', {}, count(e.calls)),
         ...(e.errors ? [svgElement('tspan', { class: 'map-edge-err', dx: '5' }, count(e.errors) + ' err')] : []));
-      sizeHalo(ref);
     }
+    replaceLabels(data.edges || []);
+    for (const ref of edgeRefs.values()) sizeHalo(ref);
     for (const ref of bandRefs.values()) describeBand(ref);
     applyDim();
   }
