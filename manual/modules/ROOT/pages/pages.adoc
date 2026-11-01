@@ -582,7 +582,7 @@ While the filter is on all services, the page offers a picker of the services th
 image::jvm.jpg[JVM heap, non-heap, memory pools and garbage collection,800]
 
 A runtime header gives the JVM, the pid, the host and the CPU count.
-Under it is a two-column grid of uPlot charts: heap used and committed with the limit, non-heap used and committed, the memory pools with one line per pool, GC collections per bucket as bars with each collector's collection time as an accent line on a right-hand `ms` axis, threads, CPU utilisation in percent with the system load, and loaded classes.
+Under it is a two-column grid of uPlot charts: heap used and committed with the limit, non-heap used and committed, the memory pools with one line per pool, GC collections per bucket as bars with each collector's collection time as a dashed line in the colour of its bars on a right-hand `ms` axis, threads, CPU utilisation in percent with the system load, and loaded classes.
 Every chart of the grid runs over one axis, from the first GC bucket to the end of the window, so a GC spike reads against the heap above it (xref:ui.adoc#time-series-charts[Time-series charts]).
 The Heap memory chart scales to `committed` with a 15% margin, since the JVM's default limit is a quarter of the machine's memory and would flatten the rest.
 The legend gives the limit's value, as `limit 7,896 MiB`.

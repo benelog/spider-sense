@@ -175,14 +175,37 @@ test('every chart of the JVM page runs over the axis of the GC buckets, whatever
   }
 });
 
+/** The panel of a page that carries this title. */
+const titled = (root, title) => root.querySelectorAll('section.panel').find((p) => (p.querySelector('.panel-title') || {}).textContent === title);
+
 test('the Heap chart scales to committed and keeps the limit in its legend, with its value (pages.adoc#jvm)', async () => {
   const jvm = await visit('jvm', {}, ids.service);
-  const heap = jvm.root.querySelectorAll('section.panel').find((p) => (p.querySelector('.panel-title') || {}).textContent === 'Heap memory');
+  const heap = titled(jvm.root, 'Heap memory');
   const series = heap.querySelector('div.chart').children[0].plot.opts.series.slice(1);
   assert.deepEqual(series.map((s) => [s.label, s.auto]).filter(([label]) => label !== 'used'), [['committed', true], ['limit', false]]);
   const limit = heap.querySelectorAll('.legend-item').find((item) => item.textContent.startsWith('limit'));
   assert.equal(limit.textContent, 'limit1,024 MiB', 'the mock\'s heap limit');
   assert.equal(limit.querySelector('.legend-value').textContent, '1,024 MiB');
+  jvm.instance.destroy();
+});
+
+test('a collector\'s time line takes the colour of its bars, dashed, so each pair reads as one (pages.adoc#jvm)', async () => {
+  const jvm = await visit('jvm', {}, ids.service);
+  const { series, axes } = titled(jvm.root, 'Garbage collection').querySelector('div.chart').children[0].plot.opts;
+  const drawn = series.slice(1);
+  assert.equal(drawn.length, 4, 'two collectors in the mock, a count and a time each');
+  const colours = [];
+  for (let i = 0; i < drawn.length; i += 2) {
+    const [count, time] = [drawn[i], drawn[i + 1]];
+    assert.match(count.label, /count$/);
+    assert.equal(time.stroke, count.stroke, count.label + ' and its time');
+    assert.deepEqual(time.dash, [4, 3], 'a line in the bars\' colour is told from them by its dash');
+    assert.match(count.fill, /, 0\.35\)$/, 'over bars this light, or the line is lost where it crosses them');
+    colours.push(count.stroke);
+  }
+  assert.equal(new Set(colours).size, colours.length, 'one colour per collector: ' + colours.join(' '));
+  assert.ok(!colours.includes('#e2603f'), 'and none of them the accent');
+  assert.equal(axes[2].stroke, axes[1].stroke, 'the right axis belongs to every collector, so it is as muted as the left');
   jvm.instance.destroy();
 });
 

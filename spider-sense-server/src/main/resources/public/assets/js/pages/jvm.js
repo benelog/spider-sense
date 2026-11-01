@@ -121,14 +121,17 @@ export function render(root, ctx) {
 
     chartPanel('gc', 'Garbage collection', {
       height: 170, t: (gc[0] || {}).t || [],
+      // A collector's bars and line are one colour, past the accent, which says what is slow, and
+      // the right axis belongs to every collector, so it takes none of theirs. The bars are light
+      // enough for the line to read over them.
       series: gc.flatMap((g, i) => [
-        { label: g.name + ' count', values: g.count || [], color: seriesToken(i), type: 'bar', scale: 'y' },
+        { label: g.name + ' count', values: g.count || [], color: seriesToken(i + 1), type: 'bar', scale: 'y', fillAlpha: 0.35 },
         {
           label: g.name + ' time', legendLabel: g.name + ' time, right axis',
-          values: g.durationMs || [], color: 'accent', type: 'line', scale: 'ms', width: 1.8,
+          values: g.durationMs || [], color: seriesToken(i + 1), type: 'line', scale: 'ms', width: 1.8, dash: [4, 3],
         },
       ]),
-      axes: [{ scale: 'y', label: 'Collections' }, { scale: 'ms', side: 1, label: 'ms', color: 'accent' }],
+      axes: [{ scale: 'y', label: 'Collections' }, { scale: 'ms', side: 1, label: 'ms' }],
     });
 
     const threads = data.threads || {};
