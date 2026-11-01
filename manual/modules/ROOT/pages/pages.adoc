@@ -353,7 +353,7 @@ The rectangle stays on the chart through every redraw, a toggle, a Live merge or
 [#traces-list]
 === The list
 
-The query bar takes free text (`q`), a duration range (`minMs` and `maxMs`, two small number fields joined by "–"), a status of `all`, `error` or `ok`, *By trace* or *By request* (`by=trace` or `by=entry`), and an endpoint from the current service's endpoints when a service is selected.
+The query bar takes free text (`q`), which finds a trace id too, a duration range (`minMs` and `maxMs`, two small number fields joined by "–"), a status of `all`, `error` or `ok`, *By trace* or *By request* (`by=trace` or `by=entry`), and an endpoint from the current service's endpoints when a service is selected.
 *By request* reads the duration, the status, the service and the endpoint off one request of the trace rather than off the trace, as a Response summary bar does; a bar's link opens the list that way.
 A fraction typed in either field widens outwards to a whole millisecond before the page asks, since the API takes whole milliseconds (xref:api.adoc#traces[Traces]): `2.5` in *Min* asks `minMs=2`, and `7.2` in *Max* asks `maxMs=8`.
 No trace in the typed range is therefore left out.

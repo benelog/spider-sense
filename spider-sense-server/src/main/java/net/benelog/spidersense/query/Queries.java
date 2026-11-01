@@ -26,6 +26,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.function.ToDoubleFunction;
+import java.util.regex.Pattern;
 
 import net.benelog.spidersense.store.AttrJson;
 import net.benelog.spidersense.store.Ids;
@@ -63,6 +64,13 @@ public final class Queries {
      * group that falls just below the cut on one side as {@code new} or {@code gone}.
      */
     public static final int ALL_GROUPS = Integer.MAX_VALUE;
+
+    /**
+     * What {@code q} takes for a trace id: all of one, or at least the eight digits the UI shows of
+     * one. A shorter run of hex digits is more often a number or a word, such as {@code 500}, and
+     * would list every trace whose id happens to start with it.
+     */
+    private static final Pattern TRACE_ID_PREFIX = Pattern.compile("[0-9a-fA-F]{8,32}");
 
     private static final String PERCENTILES = """
             PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY duration_ns) AS p50_ns,
@@ -1071,13 +1079,31 @@ public final class Queries {
             }
         }
         if (filter.q() != null && !filter.q().isBlank()) {
-            Where attributes = containingInJson("s.attributes", filter.q());
-            List<Object> params = new ArrayList<>(List.of(likeContaining(filter.q())));
-            params.addAll(attributes.params());
-            where = where.and("EXISTS (SELECT 1 FROM span s WHERE s.trace_id = t.trace_id"
-                    + " AND (LOWER(s.name) LIKE ? ESCAPE '\\' OR " + attributes.sql() + "))", params.toArray());
+            where = searching(where, filter.q());
         }
         return where;
+    }
+
+    /**
+     * {@code where} and "a span of the trace holds {@code q}, or the trace id starts with it"
+     * (api.adoc#free-text-search).
+     *
+     * <p>The id is compared on the {@code trace} row the window is already reading, and first, so
+     * it adds no scan, and a row it matches reads no span. Only a {@code q} that can be an id
+     * asks: any other text leaves the statement as it was.
+     */
+    private static Where searching(Where where, String q) {
+        Where attributes = containingInJson("s.attributes", q);
+        List<Object> params = new ArrayList<>(List.of(likeContaining(q)));
+        params.addAll(attributes.params());
+        String spans = "EXISTS (SELECT 1 FROM span s WHERE s.trace_id = t.trace_id"
+                + " AND (LOWER(s.name) LIKE ? ESCAPE '\\' OR " + attributes.sql() + "))";
+        String id = q.strip();
+        if (!TRACE_ID_PREFIX.matcher(id).matches()) {
+            return where.and(spans, params.toArray());
+        }
+        params.add(0, id.toLowerCase(Locale.ROOT) + "%");
+        return where.and("(t.trace_id LIKE ? OR " + spans + ")", params.toArray());
     }
 
     /**

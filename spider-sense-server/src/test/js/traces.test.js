@@ -118,6 +118,20 @@ test('a fraction in Min or Max asks for whole milliseconds, widened outwards, an
   page.destroy();
 });
 
+test('the search says it takes a trace id, and asks for the id pasted into it', async () => {
+  api.state.service = '';
+  const { root, page } = open();
+  await settle();
+  const input = root.querySelectorAll('input').find((i) => i.getAttribute('aria-label') === 'Search traces');
+  assert.equal(input.getAttribute('placeholder'), 'Search spans, attributes and trace ids');
+  server.asked.length = 0;
+  input.value = '  4bf92f3577b34da6a3ce929d0e0e4736\n';
+  input.dispatch('keydown', { key: 'Enter' });
+  await settle();
+  assert.ok(server.asked.some((u) => u.startsWith('/api/traces?') && u.includes('q=4bf92f3577b34da6a3ce929d0e0e4736&')), server.asked.join('\n'));
+  page.destroy();
+});
+
 test('a bar of the Response summary opens the list by request, and the select says so', async () => {
   api.state.service = '';
   server.asked.length = 0;

@@ -91,6 +91,21 @@ test('a list whose root spans cannot be read still answers, by the root name', a
   assert.deepEqual(traces.map((t) => [t.rootName, t.rootSummary]), [['GET', null], ['nightly', null]]);
 });
 
+test('q matches a trace id too, whole or by its start, when it can be one (api.adoc#free-text-search)', async () => {
+  const listed = async (q) => {
+    asked.length = 0;
+    await fetch('/api/traces?q=' + q);
+    return asked.find((s) => s.startsWith('SELECT * FROM trace t WHERE'));
+  };
+  assert.ok((await listed('4BF92F35')).includes("(t.trace_id LIKE '4bf92f35%' OR EXISTS (SELECT 1 FROM span s"));
+  assert.ok((await listed('4bf92f3577b34da6a3ce929d0e0e4736')).includes("t.trace_id LIKE '4bf92f3577b34da6a3ce929d0e0e4736%'"));
+  for (const text of ['500', 'orders', 'zbf92f35']) {
+    const list = await listed(text);
+    assert.ok(list.includes('EXISTS (SELECT 1 FROM span s'), list);
+    assert.ok(!list.includes('t.trace_id LIKE'), text + ' is no id');
+  }
+});
+
 test('by=entry lists the traces by one of their requests, as the API does (api.adoc#traces)', async () => {
   asked.length = 0;
   await fetch('/api/traces?by=entry&service=silk-bookstore&status=ok&minMs=29&maxMs=31&from=1040&to=1060');

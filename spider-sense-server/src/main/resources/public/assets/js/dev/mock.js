@@ -1583,8 +1583,9 @@ const ROUTES = [
     if (q.status === 'error') list = list.filter((t) => t.error);
     if (q.status === 'ok') list = list.filter((t) => !t.error);
     if (q.q) {
-      const needle = q.q.toLowerCase();
-      list = list.filter((t) => t.spans.some((s) => s.name.toLowerCase().includes(needle)
+      const needle = q.q.trim().toLowerCase();
+      const isId = /^[0-9a-f]{8,32}$/.test(needle);
+      list = list.filter((t) => (isId && t.traceId.startsWith(needle)) || t.spans.some((s) => s.name.toLowerCase().includes(needle)
         || Object.values(s.attributes).some((v) => typeof v === 'string' && v.toLowerCase().includes(needle))));
     }
     list = list.slice().sort((a, b) => b.start - a.start || (a.traceId < b.traceId ? 1 : a.traceId > b.traceId ? -1 : 0));

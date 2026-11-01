@@ -185,7 +185,9 @@ function traceWhere(params, paging) {
   const q = (params.get('q') || '').trim().toLowerCase();
   if (q) {
     const like = lit('%' + q + '%');
-    where.push('EXISTS (SELECT 1 FROM span s WHERE s.trace_id = t.trace_id AND (LOWER(s.name) LIKE ' + like + ' OR LOWER(s.attributes) LIKE ' + like + '))');
+    const spans = 'EXISTS (SELECT 1 FROM span s WHERE s.trace_id = t.trace_id AND (LOWER(s.name) LIKE ' + like + ' OR LOWER(s.attributes) LIKE ' + like + '))';
+    // A q that can be a trace id matches one too, whole or by its start (api.adoc#free-text-search).
+    where.push(/^[0-9a-f]{8,32}$/.test(q) ? '(t.trace_id LIKE ' + lit(q + '%') + ' OR ' + spans + ')' : spans);
   }
   return where.join(' AND ');
 }

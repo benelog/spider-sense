@@ -332,6 +332,10 @@ class ApiTest {
             assertThat(json(client.get(base + "&status=ok")).getArray("traces")).hasSize(1);
             assertThat(json(client.get(base + "&minMs=500")).getArray("traces")).hasSize(1);
             assertThat(json(client.get(base + "&q=ship")).getArray("traces")).hasSize(1);
+            JsonObject byId = json(client.get(base + "&q=" + TRACE));
+            assertThat(byId.getLong("total")).isEqualTo(1);
+            assertThat(byId.getArray("traces").get(0).asObject().getString("traceId")).isEqualTo(TRACE);
+            assertThat(json(client.get(base + "&by=entry&q=" + TRACE.substring(0, 8))).getLong("total")).isEqualTo(2);
             assertThat(json(client.get(base + "&service=spring-orders")).getArray("traces")).hasSize(2);
             assertThat(json(client.get(base + "&service=nobody")).getArray("traces")).isEmpty();
             assertThat(json(client.get(base + "&service=")).getArray("traces")).as("no filter").hasSize(2);

@@ -379,6 +379,7 @@ It runs the rules of the page's kinds again over the run between those two marks
 * Free-text search (`q`): `+LOWER(name) LIKE ? ESCAPE '\' OR LOWER(attributes) LIKE ? ESCAPE '\'+` over the spans of the window, and `+LOWER(body) LIKE ? ESCAPE '\' OR LOWER(logger) LIKE ? ESCAPE '\' OR LOWER(attributes) LIKE ? ESCAPE '\'+` over its logs.
 The pattern is the lower-cased text with its `%`, `_` and `\` escaped, between two `%`.
 A text that holds a quote, a backslash or a control character is matched against the `attributes` a second time, as the JSON writer escapes it, with an `OR`.
+A `q` of 8 to 32 hex digits is compared with `t.trace_id LIKE ?` too, on the `trace` rows the window reads anyway and before their spans are looked at, so it adds no scan.
 A scan of the window is acceptable at local-development volumes.
 * JVM and metrics: `metric_point` joined with `metric_series`, resampled in Java where the API asks for it.
 

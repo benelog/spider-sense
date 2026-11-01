@@ -282,6 +282,7 @@ That is what the Scatter draws and what the Response summary counts, so a downst
 `q` and the order, newest trace first, are the same either way.
 `q`::
 A case-insensitive substring match over the root span name, every span name, and every string attribute value of the trace.
+It also matches the trace id, whole or by its first 8 digits or more (<<free-text-search,Free-text search>>).
 `before` and `beforeId`::
 Page backwards from the last row of the previous page, its `start` and its `traceId`.
 With both, the next page holds the traces that start before `before`, and those that start in the same millisecond with a smaller `traceId`.
@@ -858,6 +859,8 @@ Lists paged with `before` are newest first, with the row id breaking a tie insid
 
 `q` on `/api/traces` matches, case-insensitively, any span name or any part of the span's attribute JSON in that trace.
 It runs as the `+LOWER(name) LIKE ? ESCAPE '\' OR LOWER(attributes) LIKE ? ESCAPE '\'+` that xref:storage.adoc[Storage] describes.
+A `q` of 8 to 32 hex digits matches the trace id as well, whole or by its start, so an id pasted from a log line, or cut to the 8 digits the UI shows, finds its trace in the window.
+A shorter `q` is matched as text alone, since `500` or `add` is more often a value than the start of an id.
 `q` is a plain substring on both endpoints: its `%`, `_` and `\` are escaped, so `100%` matches the text "100%" and not every text that starts with "100".
 An attribute value is found as it reads, though the JSON holds its quotes, backslashes and control characters escaped: `C:\Users\me` finds the path the JSON holds as `C:\\Users\\me`, and `from "ORDERS"` finds a statement that quotes its identifiers.
 A `q` that holds such a character is matched against the attribute JSON both as it reads and as the JSON writes it, so it still finds the JSON text itself.

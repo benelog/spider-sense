@@ -725,6 +725,46 @@ class QueriesTest {
         assertThat(queries.traces(filterWithQuery("nothing-like-this"))).isEmpty();
     }
 
+    /** An id comes from a log line or a teammate, whole, or cut to what the UI shows, and in any case. */
+    @Test
+    void theFreeTextSearchFindsATraceByItsIdOrThePrefixTheUiShows() {
+        String id = "4bf92f3577b34da6a3ce929d0e0e4736";
+        decoder.ingest(Otlp.traces(Otlp.service("orders"),
+                Otlp.span(id, spanId(1), "GET /orders", Span.SpanKind.SPAN_KIND_SERVER, NOW, 5),
+                Otlp.span("500" + "0".repeat(29), spanId(2), "GET /books", Span.SpanKind.SPAN_KIND_SERVER, NOW + 1, 5),
+                Otlp.span("a".repeat(32), spanId(3), "GET /users", Span.SpanKind.SPAN_KIND_SERVER, NOW + 2, 5,
+                        Otlp.attr("enduser.id", id))));
+        flush();
+
+        assertThat(queries.traces(filterWithQuery(id))).extracting(Stats.TraceSummary::traceId)
+                .as("the id, and the trace that holds it in an attribute, as any text")
+                .containsExactly("a".repeat(32), id);
+        assertThat(queries.traces(filterWithQuery(id.toUpperCase(java.util.Locale.ROOT)))).hasSize(2);
+        assertThat(queries.traces(filterWithQuery("  4bf92f35 "))).extracting(Stats.TraceSummary::traceId).contains(id);
+        assertThat(queries.traces(filterWithQuery("4bf92f35"))).extracting(Stats.TraceSummary::traceId).contains(id);
+        assertThat(queries.traceTotal(filterWithQuery("4bf92f35"))).isEqualTo(2);
+
+        assertThat(queries.traces(filterWithQuery("4bf92f3"))).as("seven digits are no id")
+                .extracting(Stats.TraceSummary::traceId).containsExactly("a".repeat(32));
+        assertThat(queries.traces(filterWithQuery("500"))).as("a status is no id").isEmpty();
+        assertThat(queries.traces(filterWithQuery(id.substring(1)))).as("an id matches from its start, or as text")
+                .extracting(Stats.TraceSummary::traceId).containsExactly("a".repeat(32));
+        assertThat(queries.traces(filterWithQuery(id + "0"))).as("no id is longer").isEmpty();
+    }
+
+    /** The window still bounds an id: a trace out of it is not listed, as for any text. */
+    @Test
+    void theFreeTextSearchFindsAnIdInsideTheWindowOnly() {
+        decoder.ingest(Otlp.traces(Otlp.service("orders"),
+                Otlp.span(traceId(0xabcdef01), spanId(1), "GET /orders", Span.SpanKind.SPAN_KIND_SERVER, NOW, 5)));
+        flush();
+        Window earlier = Window.of(NOW - 120_000, NOW - 61_000);
+
+        assertThat(queries.traces(new Queries.TraceFilter(earlier, null, null, null, null, null,
+                traceId(0xabcdef01), null, 50))).isEmpty();
+        assertThat(queries.traces(filterWithQuery(traceId(0xabcdef01)))).hasSize(1);
+    }
+
     /**
      * A value holding a quote or a backslash is found as it reads, though the attribute JSON
      * holds it escaped, and the JSON text itself is still found.

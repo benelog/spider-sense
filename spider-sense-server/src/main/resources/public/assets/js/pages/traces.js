@@ -39,7 +39,7 @@ export function render(root, ctx) {
   // The service the endpoint filter belongs to: an endpoint is one route of one service.
   let endpointService = api.state.service || '';
 
-  const input = h('input', { type: 'search', placeholder: 'Search span names and attributes', value: filter.q, 'aria-label': 'Search traces' });
+  const input = h('input', { type: 'search', placeholder: 'Search spans, attributes and trace ids', value: filter.q, 'aria-label': 'Search traces' });
   const minInput = h('input', { type: 'number', min: '0', step: '10', placeholder: 'ms', value: filter.minMs, 'aria-label': 'Minimum duration in milliseconds' });
   const maxInput = h('input', { type: 'number', min: '0', step: '10', placeholder: 'ms', value: filter.maxMs, 'aria-label': 'Maximum duration in milliseconds' });
   const statusSelect = h('select', { 'aria-label': 'Status filter' },

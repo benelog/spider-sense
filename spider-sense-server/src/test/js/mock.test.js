@@ -63,6 +63,14 @@ test('a database span\'s summary is the operation and the table, as the server w
   for (const s of summaries) assert.match(s, /^[A-Z]+ \w+$/, s);
 });
 
+test('q finds a trace by its id, whole or by the eight digits the UI shows', async () => {
+  const { body: list } = await get('/api/traces?limit=1');
+  const id = list.traces[0].traceId;
+  assert.ok((await get('/api/traces?q=' + id)).body.traces.some((t) => t.traceId === id));
+  assert.ok((await get('/api/traces?q=' + id.slice(0, 8).toUpperCase())).body.traces.some((t) => t.traceId === id));
+  assert.ok(!(await get('/api/traces?q=' + id.slice(0, 7))).body.traces.some((t) => t.traceId === id), 'seven digits are no id');
+});
+
 test('an error group gives the call it is, null when it is no call, and a failed call has no chain', async () => {
   const { body } = await get('/api/errors?limit=100');
   assert.ok(body.errors.length > 0);
