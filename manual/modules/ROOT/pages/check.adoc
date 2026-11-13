@@ -1,7 +1,7 @@
 = Check
 :navtitle: Check
 
-`check` turns thresholds into a pass or a fail, and puts the verdict in the exit code, so Spider Sense can be used the way a test is used.
+`check` turns thresholds into a pass or a fail, and puts the verdict in the exit code, so a script or a build fails on it as it fails on a failing test.
 
 [source,bash]
 ----
@@ -17,7 +17,7 @@ The response also carries the verdict as the header `X-Spider-Sense-Pass: true|f
 == The rules
 
 Every rule given is evaluated, and each one is a limit compared against a value measured over the window.
-A value counts every group and every finding of the window, never the top of a list, so a long list cannot hide what a rule counts.
+A value counts every group and every finding of the window, never the top of a list, so a finding past the 20 that `findings` prints by default still counts toward its rule.
 
 [cols="2,1,3",options="header"]
 |===
@@ -77,7 +77,7 @@ A job is never a request, so `check` says nothing about one.
 xref:findings.adoc#slow-job[`slow-job`] is the one place a slow scheduler tick or batch step is reported.
 
 `check` does not look at acknowledgements.
-Its rules are explicit thresholds, so an acknowledged `n-plus-one` is still an N+1 to `--max-n-plus-one`.
+Its rules compare what was measured against the limits given, so `--max-n-plus-one` counts an acknowledged `n-plus-one` finding like any other.
 
 [#window]
 == The window
@@ -85,7 +85,7 @@ Its rules are explicit thresholds, so an acknowledged `n-plus-one` is still an N
 `check` takes the same window as every other command: `--since` defaults to `15m` and `--until` to `now`.
 xref:marks-and-compare.adoc#time-selectors[Time selectors] lists every accepted form.
 After a change, `--since=after` judges only the traffic that followed the mark, and `--since=start` judges only the run that followed the restart.
-A window that reaches back before the change drags the old numbers into the verdict.
+A window that reaches back before the change holds the requests made before it, so their durations, errors and findings count toward the verdict.
 
 [#exit-codes]
 == Exit codes
@@ -173,7 +173,7 @@ When `pass` is `null` it is `no requests in the window`, or, when `--service` na
 [#in-a-build]
 == In a build
 
-An exit code is what a build understands, so `check` is the step that fails a build when a change made the application slower.
+`check` exits `1` when a rule is over its limit, so as a build step it fails the build when a change made the application slower.
 xref:gradle-plugin.adoc#check-task[The `spiderSenseCheck` task] runs it from Gradle with the thresholds declared in the `spiderSense` block, and fails the build on exit code `1`.
 
 In CI, run the application under the agent, exercise it, and then run `check` over a window that starts at the restart:

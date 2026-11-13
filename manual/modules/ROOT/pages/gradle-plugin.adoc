@@ -28,7 +28,7 @@ The plugin resolves the jar from Maven Central through the project's repositorie
 The plugin itself is a plain Gradle plugin, published to Maven Central with its marker.
 The Gradle Plugin Portal proxies Maven Central, so the default `pluginManagement` finds the plugin.
 
-The plugin applies nothing else and configures nothing it was not asked to.
+The plugin applies no other plugin and changes no task outside `attachTo`.
 It works the same with the `application` plugin's `run` task.
 A project with neither Spring Boot nor `application` gets the `spiderSense` block and the three tasks, and no task gets the agent.
 
@@ -249,7 +249,7 @@ spiderSense {
 [#tasks]
 == The tasks
 
-`spiderSense` runs the jar exactly as `java -jar spider-sense.jar` would, so both the standalone server and the xref:cli.adoc[CLI] are one Gradle task away in a project that never checked out this repository:
+`spiderSense` runs the jar exactly as `java -jar spider-sense.jar` would, so a project that never checked out this repository starts the standalone server and runs the xref:cli.adoc[CLI] through this one task:
 
 [source,bash]
 ----
@@ -370,7 +370,7 @@ spiderSense {
 
 | `failOnNoRequests`
 | `Boolean`
-| default `true`: exit code `3` (no request in the window) fails the build too, because a check that judged nothing is not a pass
+| default `true`: exit code `3` (no request in the window) fails the build too, because it means the exercise step sent no request, not that the rules passed
 |===
 
 `spiderSenseCheck` runs the jar as the `spiderSense` task does, with `check` and those arguments.
@@ -391,7 +391,7 @@ Setting any rule replaces that set, so a build that sets `maxP95Ms` and still wa
 == Tests
 
 The test task is not attached by default.
-A test JVM is short-lived and may be forked several times, and several embedded servers would fight over one port.
+A test JVM is short-lived and may be forked several times, and only one of several embedded servers can bind the port.
 To measure tests, forward them to a standalone Spider Sense: add `test` to `attachTo` and set `collector`, one line each.
 Gradle's `test` task is a `Test`, not a `JavaExec`, and the plugin attaches to both kinds.
 
@@ -438,7 +438,7 @@ spiderSense {
 [#multi-project]
 == Two applications, several modules
 
-Each module that applies the plugin gets its own block, so in a multi-project build the applications are configured where they are:
+Each module that applies the plugin gets its own block, so in a multi-project build each application is configured in its own module's build file:
 
 [source,groovy]
 ----

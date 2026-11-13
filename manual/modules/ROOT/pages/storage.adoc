@@ -22,7 +22,7 @@ Stop the application, run `java -jar spider-sense.jar`, and the traces of the se
 
 The H2 driver runs inside the `SenseClassLoader`, which the OpenTelemetry agent is told to leave alone.
 The application's traces therefore never contain Spider Sense's own SQL.
-An application that uses H2 itself loads its own copy of the driver in its own class loader, and the two copies never meet.
+An application that uses H2 itself loads its own copy of the driver in its own class loader, and the two copies share no class and no state.
 
 [#schema]
 == What is stored
@@ -208,12 +208,12 @@ It also refuses a database without `meta`: one that holds tables is one Spider S
 `meta.schema_version` is `9`, the version that made a span unique by its trace and span id, and a tingle by its span and kind.
 A database of an earlier version may hold a span or a tingle twice, and a unique index cannot be built over it, so the upgrade drops its tables like any other.
 Version 8 keyed `metric` by service as well as name, version 7 moved the error group key to the root cause and its frame, version 6 added the `resolved` column of `ack`, version 5 added `db_table`, version 4 added `ack`, and version 3 added `mark`.
-A version that changes a table or the meaning of a stored id drops and recreates every table, because the data is a cache of a development session and not a record.
+A version that changes a table or the meaning of a stored id drops and recreates every table, because the store holds at most the last 24 hours of a development session by default, and running the application again writes new data.
 Version 7 changed every `error_id`, and so the id of every `error` finding.
-Acknowledgements and resolutions recorded before the upgrade are therefore lost with the rest of the tables, rather than kept as rows nothing can reach.
+Acknowledgements and resolutions recorded before the upgrade are therefore lost with the rest of the tables, rather than kept as rows whose `finding_id` no finding has any more.
 An `ack` row is an acknowledged finding (xref:findings.adoc#acknowledgements[Acknowledgements]), or, with `resolved` true, a resolved one (xref:findings.adoc#resolutions[Resolutions]).
 The two share a table because a finding has one decision recorded at a time, and the newer one replaces the older through the same `MERGE INTO ack … KEY (finding_id)`.
-The retention sweeper does not delete an `ack` row by age, since a known finding stays known and a fixed one stays fixed.
+The retention sweeper does not delete an `ack` row by age, so a finding acknowledged or resolved longer ago than the retention is still listed as acknowledged, or as a `regression`, when it appears again.
 `DELETE /api/data` removes it with everything else.
 A `db_table` row is the index catalog of one table of one service, as the extension read it through JDBC metadata (xref:design.adoc#extension[The extension]).
 It arrives as a log record whose attributes are `spidersense.schema.table`, `spidersense.schema.schema`, `spidersense.schema.product` and `spidersense.schema.indexes`.
@@ -260,7 +260,7 @@ An object too long for its column is cut as that text, like any other long strin
 An array is stored as a JSON array, and an array longer than every string value of a row too long for its column becomes its JSON text, which is then cut in the same way and reads back as that text.
 A metric series' attributes are cut in the same way before they are hashed, so the stored text reads back, and its `attr_hash` is of that text, which is what an import looks the series up by.
 The import hashes a document's attributes with their keys sorted and their values as the document writes them, not read into the store's values and written again, so a whole-valued double such as `2.0` or a nested object finds the series it came from.
-When a flush still fails, each of its batches is written again in a transaction of its own, so a row the database refuses costs only the export that carried it.
+When a flush still fails, each of its batches is written again in a transaction of its own, so a row the database refuses loses only the export that carried it.
 A failed flush is rolled back whole before that, whatever failed, a stack overflow on an attribute nested thousands of levels deep included, so no batch is stored twice.
 A batch that fails on its own as well is lost, and `droppedBatches` counts it.
 So does every batch of a flush that an `Error` other than a stack overflow ends, such as an `OutOfMemoryError`, since nothing of that flush is stored.
@@ -285,7 +285,7 @@ It reads the marks after it has written the row, in the same transaction, so tha
 `since=start` resolves to that mark.
 A JVM shutdown hook flushes what is queued, and then closes the database.
 H2 closes a file database from an exit hook of its own, and the JVM runs its hooks concurrently in no set order, so H2 may close the pool's connections under that flush.
-`DB_CLOSE_ON_EXIT=FALSE`, which turns H2's hook off, is refused beside `AUTO_SERVER=TRUE`, so the flush survives the race instead of avoiding it.
+`DB_CLOSE_ON_EXIT=FALSE`, which turns H2's hook off, is refused beside `AUTO_SERVER=TRUE`, so the flush is written to complete whichever of the two hooks runs first.
 It writes through a connection of its own outside the pool, in transactions of at most 5,000 records as a flush takes them.
 Opened while H2 is closing the file, that connection waits for the close to finish and opens the file again, and a write that H2 closed under it is tried again the same way.
 Once the rows are in, the flush shuts down the engine this process holds, so the file is written and closed before the JVM halts, whichever hook ran first; a file that has grown past its data is compacted on the way (<<file-size,The size of the file>>).
@@ -311,7 +311,7 @@ An import looks its series up with the same lock, so a sweep waits for the impor
 [#ingest-cap]
 === The ingest cap
 
-`spidersense.ingest.max-spans-per-second` protects the file from a load test.
+`spidersense.ingest.max-spans-per-second` caps the spans the receiver accepts in one second, so a load test does not fill the file with its spans.
 It is unset by default.
 The receiver counts the spans it has accepted in the current wall-clock second.
 Once the count is over the cap, the first span of a trace it has not decided yet is dropped, and a span of a trace already accepted is kept.
@@ -344,7 +344,7 @@ They also leave out an `http` or `rpc` span that has not settled, whose end, `st
 The dependency scan, which a service's `dependencies` read too, is every outbound span of the window, with no cap, read row by row because the target of an HTTP call, a queue or an RPC service lives in the attributes.
 An outbound span is one of a dependency category whose kind is neither `SERVER` nor `CONSUMER`, chosen by kind rather than by `entry`, because an ignored endpoint's span has `entry` false and is still a request the service answered.
 A database's target is its `db_system` and `db_namespace` columns, so a database span's attributes are not read.
-A group keeps the duration of each call and the number that failed, which is what its percentiles need, so a busy window costs a number per call rather than a span.
+A group keeps the duration of each call and the number that failed, which is what its percentiles need, so a busy window holds one duration per call in memory rather than one span row.
 * A trace: `SELECT ... FROM span WHERE trace_id = ? ORDER BY start_ns, span_id`, plus its logs.
 The span id breaks a tie, so two readings of one trace list its spans alike.
 * Findings (xref:findings.adoc[Findings]): `n-plus-one` is `GROUP BY trace_id, query_id HAVING COUNT(*) >= 5` over the database spans of the window, attributed to the entry span by the same parent-chain walk the query callers use.
@@ -372,11 +372,11 @@ For one service the walk reads only the traces that have a span of that service 
 The query and error lists read it the same way, so a finding's callers and endpoints are the list's, except that a `slow-query` finding's callers leave out the calls an ignored endpoint's trace made, which the queries page still lists.
 The error list and each window of `compare` also read the failed outbound HTTP calls of their groups in the window, by the `error_id` index, because a group's `target` is made from their attributes.
 * No statement tests its rows against `IN (SELECT … FROM span …)`.
-H2 reuses such a subquery's result only while its table has not changed, and under a running writer `span` changes at every flush, so the subquery ran again for every row of the outer statement: the findings of a 15-minute window of the shared demo, 2 seconds with the writer idle, took minutes under it, and four asked at once took longer than anyone waited.
+H2 reuses such a subquery's result only while its table has not changed, and under a running writer `span` changes at every flush, so the subquery ran again for every row of the outer statement: the findings of a 15-minute window of the shared demo, 2 seconds with the writer idle, took minutes under it, and three of four asked at once got no answer within 300 seconds.
 The ids the read is about come from a statement of their own, and either a pass over the window keeps their rows in Java (the walk, the database work) or the rows are read by the key in `IN` lists of 500 (the traces of a group, the trace list by request).
 * The traces that contain a group (a finding's evidence and sample, the slowest and newest traces of the endpoint, query and error pages): `SELECT DISTINCT s.trace_id FROM span s WHERE s.<group> = ? AND s.start_ms BETWEEN ? AND ?`, then `SELECT * FROM trace t WHERE t.trace_id IN (…) AND t.start_ms <= ?` over those ids, newest first in Java, the trace id breaking a tie.
 The matching span starts in the window, so the first statement is a range of the group's `(…, start_ms)` index.
-It costs the window's share of the group, never its whole history.
+It reads the group's spans that start in the window, never every span the store keeps of the group.
 The trace list by request reads the same way, with the entry span's filters on the first statement and the page's cursor and limit on each list of ids.
 The slowest are ordered by the group's own spans rather than by the trace: `SELECT t.* FROM (SELECT s.trace_id, MAX(s.duration_ns) AS match_ns FROM span s WHERE s.<group> = ? AND s.start_ms BETWEEN ? AND ? GROUP BY s.trace_id) m JOIN trace t ON t.trace_id = m.trace_id WHERE t.start_ms BETWEEN ? AND ? ORDER BY m.match_ns DESC, t.trace_id`, the same range of the same index, then each trace row by its key.
 A `slow-external` group has no column to match, so its traces are those of its slowest calls, in the calls' order, read by the trace's key.
@@ -389,14 +389,14 @@ It runs the rules of the page's kinds again over the run between those two marks
 The pattern is the lower-cased text with its `%`, `_` and `\` escaped, between two `%`.
 A text that holds a quote, a backslash or a control character is matched against the `attributes` a second time, as the JSON writer escapes it, with an `OR`.
 A `q` of 8 to 32 hex digits is compared with `t.trace_id LIKE ?` too, on the `trace` rows the window reads anyway and before their spans are looked at, so it adds no scan.
-A scan of the window is acceptable at local-development volumes.
+No index serves these patterns, so the search reads every span and log record of the window, of a store that keeps at most 1,000,000 spans by default (<<retention,Retention>>).
 * JVM and metrics: `metric_point` joined with `metric_series`, resampled in Java where the API asks for it.
 
 Connections come from H2's `JdbcConnectionPool`, at most 8.
 The writer borrows one of them for each flush and returns it after, so a flush can wait for a connection behind API reads; only the flush at exit opens a connection outside the pool.
 Every read runs under a query timeout of 30 seconds, set on the statement before it runs and taken off before the connection goes back to the pool, since H2 keeps the timeout on the session and the writer's and the sweeper's statements have no bound.
 A read H2 stops at it is answered `503` with `The read took longer than 30 seconds and was stopped. Try again, or ask over a shorter range.`, which the UI shows with its *Try again* (xref:ui.adoc#live-refresh[Live refresh]), and the server logs the statement.
-A request whose browser has gone, because the page was reloaded or left, still runs on the server, since nothing tells a handler that its client dropped the connection, and the bound is what ends it.
+A request whose browser has gone, because the page was reloaded or left, still runs on the server, since nothing tells a handler that its client dropped the connection, and the 30-second timeout ends it.
 The process that opens the file sizes H2's page cache to its own heap: a sixteenth of the maximum heap, never below H2's 16 MiB and never above 256 MiB.
 Every scan of a window reads the window's pages, and a cache smaller than them reads each page from the file again on every scan; findings makes several.
 The cache lives in the heap of the process that owns the engine, which is the monitored application in embedded mode, so it is a share of that heap rather than a fixed size.
@@ -431,7 +431,7 @@ That memory ends with the writer's process.
 After a restart of it, such as of the standalone Spider Sense both processes send to, the process of the service's last export is still not new, since the `service` row keeps its process id and the flush that wrote the row marked it; another process sharing the name whose mark is gone is marked again at its next export.
 The sweep forgets a service last, so a test, a renamed application or a mistaken `otel.service.name` does not stay in every list for good.
 A service goes once it has no span inside the retention and its `last_seen` is older than twice the retention, and each of its `start` marks goes with the row.
-Every export moves `last_seen`, of spans, of logs and of metrics alike, so nothing above stops holding for a service that still runs: an application under the Java agent exports its JVM metrics however quiet it is.
+Every export moves `last_seen`, of spans, of logs and of metrics alike, so a service that still runs is never forgotten: an application under the Java agent exports its JVM metrics however quiet it is.
 A flush of another process may be committing the service's first sighting in that long, so the sweep locks the rows it found and reads them again before it deletes, as it does for `metric_series`.
 A flush that comes after that lock waits at the row and finds it gone, and the marks it then reads hold none of the service's, so the row it writes never comes back without a `start` mark.
 A service back after that is a new one: its first export inserts its row and a `start` mark, whatever the writer remembered of its process, and the row names a first sighting of that moment.
@@ -453,14 +453,14 @@ The file never shrinks while it is open, and an H2 close compacts for `MAX_COMPA
 The flush at exit (<<writer,How it is written>>) therefore shuts the engine down itself when the file is 256 MiB or more, whether or not anything was queued, and reads H2's fill rates first: when less than half of the file is live data, the chunks' share of the file times the live share of the chunks, it closes with `SHUTDOWN COMPACT`, which rewrites the file to its live data.
 The 3.2 GB file became 106 MiB in under two seconds.
 A smaller file, or one that is mostly live, closes as before, since the rewrite costs time in proportion to the live data and would save little.
-A store that has grown therefore shrinks at the next exit of the application or standalone server that writes to it; deleting the file is the other way, since it is a cache.
+A store that has grown therefore shrinks at the next exit of the application or standalone server that writes to it; deleting the file is the other way, and it deletes the marks, acknowledgements and resolutions with the telemetry.
 
 Retention is by time, with one row cap as a guard: `spidersense.retention.spans`, default 1,000,000, and `0` for none.
 After the time sweep, while `SELECT COUNT(*) FROM span` is above the cap, the sweeper takes the oldest hour of data (`MIN(start_ms)` of `span`, plus one hour) and deletes every row of `span`, `trace`, `log`, `metric_point` and `tingle` before that instant.
 When fewer spans than that hour holds are over the cap, the instant is instead one millisecond after the start of the span whose deletion brings the count to the cap, so a load test that crosses the cap inside one hour loses its oldest spans and not the hour.
 A trace that started before that instant goes whole, as it does on the time sweep, and each hour's deletes are one transaction run while the writer flushes nothing, as the time sweep's are.
 Marks and catalog rows are included only when they are older than the retention, as before.
-The sweeper proceeds one hour at a time, so a cap crossed by a little costs a little.
+The sweeper proceeds one hour at a time and stops once the count is at the cap, so a count a little over the cap deletes only the oldest traces that hold the excess.
 The cap is by rows rather than by file size because an H2 file does not shrink when rows go.
 A size read after a delete would say the same number and ask for the next hour, until nothing was left.
 `/api/status.retention` reports both limits, as `{ "hours": 24, "spans": 1000000 }`.

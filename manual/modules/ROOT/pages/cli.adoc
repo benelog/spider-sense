@@ -155,9 +155,9 @@ $ java -jar spider-sense.jar status
 [#findings-ack-resolve]
 === findings, ack and resolve
 
-`findings` is the primary answer: a ranked, bounded list of things worth fixing over the window.
-The table is the answer, and the numbered blocks under it are the evidence, one per row in the same order.
-It holds 20 findings unless `--limit` says otherwise, at most 100, and when there were more, a line under the heading says so: `20 of 54 findings; --limit=54 shows them all` (xref:findings.adoc#text-rendering[The text rendering]).
+`findings` is the command an agent reads first: a ranked list of the findings over the window.
+The table lists the findings in rank order, and each numbered block under it holds one row's evidence, in the same order: its numbers, its statement, its code frames and its trace ids.
+The table holds 20 findings unless `--limit` says otherwise, at most 100, and when there were more, a line under the heading says so: `20 of 54 findings; --limit=54 shows them all` (xref:findings.adoc#text-rendering[The text rendering]).
 xref:findings.adoc[Findings] has every kind with its rule and its numbers.
 
 [source]
@@ -234,13 +234,13 @@ When the working directory is in a repository and the findings have code frames 
 spider-sense: no code frame resolved to a source file under /home/me/project; -Dspidersense.source.dirs=<dir>[,<dir>…] names the source roots, as in java -Dspidersense.source.dirs=app/src/main/java -jar spider-sense.jar findings
 ----
 
-The line answers the question an agent has first: is the line this finding points at in the change I just made.
+The line says whether the line a finding points at is in the change the agent has just made.
 It is off when the working directory is not in a repository or `git` cannot be run, and `--no-git` turns it off.
 A `git` command that has not answered within 10 seconds is killed, with whatever it started, and what it would have said is left out.
 `--json` prints the server's JSON, which never carries it.
 
-This line is the one thing the CLI adds to an answer instead of printing what the server or the in-process renderer produced, and it has to be.
-The CLI runs in the project directory, where the repository is, and the server may run elsewhere or not at all.
+This line is the one thing the CLI adds to an answer instead of printing what the server or the in-process renderer produced.
+Only the CLI can add it: the CLI runs in the project directory, where the repository is, and the server may run elsewhere or not at all.
 It is added to the text after the rendering, and left out by `--no-git` and by `--json`.
 It is therefore also the one part of a findings answer that is not a function of the window alone: the age depends on when it was asked, and the verdict on the working tree.
 The HTTP API and the xref:mcp.adoc[MCP] `findings` tool answer without it, since neither knows which repository the caller is working in.
@@ -405,7 +405,7 @@ $ java -jar spider-sense.jar marks
 `compare --before=<selector> --after=<selector>` puts the window before a mark beside the window after it, endpoint by endpoint and query by query.
 It takes no `--since`, because its windows are the two selectors.
 `--until` closes the second window.
-The verdict is each row's first column and the worst rows sort first, so the top of each table is the answer.
+The verdict is each row's first column, and the rows sort `worse`, `new`, `same`, `better`, `gone`, so anything that got worse is at the top of each table.
 xref:marks-and-compare.adoc#compare[Compare] has the verdicts and their thresholds.
 
 [source]
@@ -500,7 +500,7 @@ See xref:agent-skill.adoc#init[init].
 === mcp
 
 `mcp` runs the MCP server over stdio, for a host that has no shell.
-It takes `--url` and `--db` and nothing else, because a window, a format and a service belong to each message of the session rather than to the command.
+It takes `--url` and `--db` and nothing else, because `since`, `until` and `service` are arguments of each tool call, and every tool answers the text rendering.
 See xref:mcp.adoc[MCP].
 
 [#help]
@@ -680,7 +680,7 @@ see: java -jar spider-sense.jar findings --help
 `--since` and `--until` take a time selector: a duration, a date-time such as `2026-10-08T05:50:00`, epoch milliseconds, a mark name, `start` or `now`.
 xref:marks-and-compare.adoc#time-selectors[Time selectors] states every form.
 
-Three commands depart from the table.
+Five commands depart from the table.
 `compare` takes no `--since`, because its windows are the two selectors, and its `--until` closes the second window.
 `init` takes none of these options but `--url`, which it writes into its block rather than asks, and its own are `--dir`, `--jar`, `--gradle`, `--no-skill` and `--mcp`.
 `mcp` takes only `--url` and `--db`.
@@ -793,10 +793,10 @@ Six commands write rather than read, and they write in this path too: `mark`, `a
 [#text-rendering]
 == Text rendering
 
-Every answer follows the same rules, so the output is small, stable and diffable.
+Every answer follows the conventions below, which keep it short: a statement is cut at 200 characters, and repeated sibling spans collapse into one line.
 The same data renders to the same bytes, so two answers can be diffed.
 The CLI writes them, and its messages on stderr, in UTF-8 whatever charset the platform gives its streams, so a JVM started without `LANG` or through a pipe on Windows still prints `→`, `—` and `…` rather than `?`; a Windows console shows them once its code page is UTF-8 (`chcp 65001`).
-The arguments are another matter: the JVM decodes its command line in the platform's charset before the CLI runs, and one started without a UTF-8 locale reads it as ASCII, with each non-ASCII letter replaced by `�` for good.
+The arguments are not covered: the JVM decodes its command line in the platform's charset before the CLI runs, and one started without a UTF-8 locale reads it as ASCII, with each non-ASCII letter replaced by `�`, which the CLI cannot undo.
 A `--note`, a mark name, a `--q`, a `sql` statement or a `--db` path with non-ASCII text therefore needs a UTF-8 locale, such as `LANG=C.UTF-8 java -jar spider-sense.jar mark after --note="café → ok"`, or it is stored, searched or opened as the replaced text.
 
 The CLI prints these renderings, and the HTTP API serves them too.
@@ -809,7 +809,7 @@ The conventions:
 * The first line is a heading naming the answer and the window, in ISO-8601 with the offset of xref:marks-and-compare.adoc#time-zone[the answering Spider Sense's time zone]: `# findings  2026-09-18T12:37:06+09:00 → 12:41:08  (4m 1s, all services, 2456 requests)`.
 The start carries its milliseconds when it has any, such as `2026-09-17T08:19:28.122+09:00` for a window that begins at a mark, so it can be pasted into `--since`; the end is a time of day to the second.
 The range is rounded to the second and written in its largest units (`6s`, `2m 30s`, `15m`, `2h`), never in milliseconds.
-* Lists are Markdown tables, and ids are complete: a trace id is 32 hex characters, an endpoint, query or error id 12, because they are passed back.
+* Lists are Markdown tables, and ids are complete: a trace id is 32 hex characters, an endpoint, query or error id 12, because a later command takes them whole, as `trace <traceId>` and `check --endpoint=<id>` do.
 * A trace and `logs` are lines rather than a table, and `status` and `mark` answer in their own shape.
 * Durations are milliseconds with one decimal and a thousands separator (`1,532.4 ms`), counts are integers, rates are percentages with one decimal, and an Apdex is a score with three decimals.
 A count with its noun takes the singular for one alone, as in `1 span` or `# sql  1 row`, and the plural for any other count, as in the UI.
@@ -952,7 +952,7 @@ The JSON is one object per line of the text:
 java -jar spider-sense.jar tail [--kind=slow-request|slow-query|error] [--service=<name>] [--until-traces=<n>] [--timeout=<duration>] [--json]
 ----
 
-`tail` is the CLI's window on the live event stream, `GET /api/events` (xref:api.adoc#events[Live events]): one line per `tingle` event as it arrives, so an agent that has just sent a request can watch it land instead of sleeping and asking `findings` again.
+`tail` prints the live event stream, `GET /api/events` (xref:api.adoc#events[Live events]): one line per `tingle` event as it arrives, so an agent that has just sent a request sees its slow requests, slow queries and errors without sleeping and asking `findings` again.
 
 [source]
 ----
@@ -1009,8 +1009,8 @@ The document carries every service, span, log record, metric, metric series, met
   "dbTables": [ { "service", "schemaName", "tableName", "product", "indexes": [ { "name", "unique", "columns": [ … ] } ], "seenMs" } ] }
 ----
 
-Every key is its column's name in camelCase, so a section is the table it came from and an import binds it straight back: `at_ms` is `atMs`, `start_ms` is `startMs`, `parent_span_id` is `parentSpanId`.
-Nothing is derived on the way out or recomputed on the way in: `entry`, `slow`, `queryId` and the rest travel as they were stored, because a document exported from one session must not change meaning under another machine's thresholds.
+Every key is its column's name in camelCase, so each section holds the rows of one table and `import` writes them back column by column: `at_ms` is `atMs`, `start_ms` is `startMs`, `parent_span_id` is `parentSpanId`.
+`export` writes `entry`, `slow`, `queryId` and every other derived column as stored, and `import` does not recompute them, so a span that was `slow` under the exporting machine's `slow.request.ms` and `slow.query.ms` stays `slow` whatever the importing machine's thresholds are.
 
 `dbTables` is cut by service and not by time.
 The extension reads a table's indexes once per process, so the row behind the window's statements was usually written before the window began, and every catalog row of the exported services travels, all of them when no `service` is given.
@@ -1033,7 +1033,7 @@ imported 12,345 spans, 456 logs, 7,890 metric points, 12 tingles, 3 marks (2 tra
 ----
 
 Import keeps every timestamp as exported, so set the time range to the answer's `window`, or to `all`, to see the data.
-Import is idempotent enough for a file imported twice.
+Importing a file twice stores its rows once, by these rules.
 
 * A trace whose id already has rows in the store is skipped whole, its spans, logs and tingles, and `skippedTraces` counts it.
 * Any other log line, or tingle without a span, is skipped when an identical row is already stored, which is what keeps a line logged outside a span, such as a worker's job log, from being imported again.
@@ -1054,7 +1054,7 @@ A `resource` or an `attributes` that is not a JSON object, or `events` that are 
 So is a document with a value the store refuses, such as a trace id longer than 32 characters or a required column left out, and the `400` carries H2's own message.
 In the CLI each of these is the `400`'s sentence on stderr and exit `2`, the same line from the file as over HTTP, and a `.gz` that is not gzipped is `Undecodable import document: Not in GZIP format` in both.
 A file `export` cannot write or `import` cannot read is exit `2` with the operating system's reason, as in `spider-sense: could not write out: Is a directory`.
-Acknowledgements and resolutions are not exported, because they are the reader's rather than the session's.
+Acknowledgements and resolutions are not exported, because they record what the user of the exporting store decided about a finding, not what the application sent.
 
 [#sql]
 == SQL
@@ -1067,8 +1067,7 @@ java -jar spider-sense.jar sql "SELECT endpoint, COUNT(*) FROM span WHERE entry 
 `sql "<statement>" [--limit=200]` runs one read-only statement over the schema, for a question no other command answers.
 A statement that begins with a `--` comment is still the statement, because a word whose option name would hold whitespace or a newline is the command's own word rather than an option.
 A bare `--` ends the options, so every word after it is the statement, whatever it begins with.
-It is the escape hatch.
-Findings, compare and check answer what Spider Sense knows to look for, and everything else it holds is already documented by xref:storage.adoc#schema[the schema].
+`findings`, `compare` and `check` cover the kinds and the rules Spider Sense has, and xref:storage.adoc#schema[the schema] lists the tables and columns to query for anything else.
 Reach for it last: `findings`, `endpoints`, `queries`, `errors`, `compare` and `check` are the same data with the thresholds, the ranking and the rendering already applied, and they stay correct when the schema changes.
 
 The index catalog the extension reads is there too, as `db_table`.
@@ -1112,7 +1111,7 @@ The heading carries ` (truncated at 200)` when the cap cut the answer off, and a
 The <<text-rendering,conventions>> hold here too.
 Nothing in the body depends on when it was rendered, so `elapsedMs` is in the JSON only.
 A cell is cut at 200 characters with `…` unless `--full` (`full=true`) is given, a `|` in a cell is escaped, and its newlines collapse to spaces.
-Numbers are printed as the store holds them, without a thousands separator, because a value passed back into the next statement has to survive the round trip.
+Numbers are printed as the store holds them, without a thousands separator, so a value can be pasted into the next statement as it reads.
 A SQL `NULL` is `—`, and a double that is NaN or infinite reads `NaN`, `Infinity` or `-Infinity`, as the JSON answer's string does.
 An `ARRAY` or a row value is its JSON text (`["GET /a","GET /b"]`), as the JSON answer writes it.
 A `CLOB` is its text and a `BLOB` its bytes in hex (`01ff`), so the same statement over the same data renders the same bytes.
@@ -1120,13 +1119,14 @@ A `CLOB` is its text and a `BLOB` its bytes in hex (`01ff`), so the same stateme
 [#read-only]
 === Read-only, in three layers
 
-Each layer catches what the one before it cannot, and the second is the one that holds.
+Each layer catches what the one before it cannot.
+The second is the guarantee, because there H2 itself refuses a write.
 
 . *A statement allowlist.*
 After the leading whitespace and the `--` and `/* */` comments are stripped, the first keyword must be `SELECT`, `WITH`, `TABLE`, `VALUES`, `EXPLAIN` or `SHOW`, and there must be one statement: a `;` followed by anything but whitespace is refused.
 A `;` inside a `'…'` or `"…"` literal or H2's dollar-quoted `$$…$$` string does not count.
 `FOR UPDATE` is refused too: it reads, but it locks rows the writer would then wait on past its lock timeout.
-String literals and comments make this a scanner over SQL text rather than a parser, which is exactly why it is not the layer that is trusted.
+String literals and comments make this a scanner over SQL text rather than a parser, so a statement it misreads is left to the second layer to refuse.
 . *A user with `SELECT` and nothing else.*
 The schema creates `spider_sense_reader`, idempotently, on every open by a server of this version, and grants it `SELECT` on schema `PUBLIC` (xref:storage.adoc#reader[The read-only user]).
 The statement runs on a connection opened as that user, with the same JDBC URL.
@@ -1146,7 +1146,7 @@ In the text rendering, and so in the CLI, an error is that message on one line, 
 
 There is no `--since` here, because the window is a predicate you write.
 Every instant in the schema is epoch milliseconds in a `BIGINT`, and every duration is nanoseconds, so arithmetic on times is plain integer arithmetic.
-Two idioms cover almost everything:
+Two predicates bound most windows:
 
 [source,sql]
 ----
@@ -1160,14 +1160,14 @@ WHERE s.start_ms >= (SELECT MAX(at_ms) FROM mark WHERE name = 'before')
 `(SELECT MAX(at_ms) FROM mark WHERE name = 'start')` is the last restart.
 Without a predicate on `start_ms` or `at_ms` the query reads the whole retention, which is up to 24 hours of everything.
 
-The three flags on `span` are the shortcuts worth remembering: `entry` counts requests, `category = 'db'` counts statements, and `error` counts failures.
+Three predicates on `span` select the rows most questions are about: `entry` counts requests, `category = 'db'` counts statements, and `error` counts failures.
 xref:storage.adoc#schema[The schema] has every table and column.
 
 [#sql-examples]
 === Worked queries
 
 The endpoints that issue the most distinct statements, a ranking `findings` cannot make.
-An endpoint may run few statements often or many statements once, and the second is a design question rather than an N+1.
+An endpoint may run few statements often or many statements once, and the `n-plus-one` rule, which counts repeats of one statement, reports only the first.
 
 [source,sql]
 ----
@@ -1228,7 +1228,7 @@ ORDER BY hour_ms DESC, errors DESC
 ----
 
 The pools' worst pending value per five minutes.
-The `pool-exhausted` finding names the single worst point, and this is the shape of the pressure over time.
+The `pool-exhausted` finding names the single worst point, and this says whether requests waited for a connection once or throughout the window.
 
 [source,sql]
 ----
@@ -1243,7 +1243,7 @@ ORDER BY five_minutes_ms DESC
 ----
 
 The requests that ran the most statements.
-The N+1 rule fires at 5 repeats of one statement, and this finds a request that ran 40 different ones, which is not an N+1 and is still worth seeing.
+The N+1 rule fires at 5 repeats of one statement, so a request that ran 40 different statements gets no `n-plus-one` finding, and this lists it.
 
 [source,sql]
 ----

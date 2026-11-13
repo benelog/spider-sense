@@ -1,7 +1,7 @@
 = The Examples
 :navtitle: The Examples
 
-The repository carries four deliberately misbehaving applications and a load generator, so there is something to look at before there is anything of your own.
+The repository carries four deliberately misbehaving applications and a load generator, so the pages and the findings can be seen with data on them before an application of your own runs under Spider Sense.
 All of them send to whichever Spider Sense they are pointed at.
 Each one does something wrong on purpose.
 Three are web applications on three different stacks, and the fourth has no web server at all.
@@ -24,16 +24,16 @@ It has a full-scan search, an N+1 item page, a slow report, a flaky endpoint, an
 
 batch-worker::
 A plain Java program with HikariCP, Logback and H2 that runs scheduled jobs and serves no HTTP at all.
-It exists for the questions the web applications cannot raise: a service with zero requests that still has a JVM, logs and jobs, and the findings the other three never produce.
+It shows what the web applications cannot: a service with zero requests that still has a JVM, logs and jobs, and the four findings the other three never produce (`slow-job`, `log-error`, `pool-exhausted`, `thread-growth`).
 A reconciliation job scans 300,000 unindexed rows and then runs one `UPDATE` per account, which is a slow query inside a job, and a report job streams every row into memory, which is a slow job.
 A reminder job catches a gateway failure and logs it at `ERROR`, so the span succeeds and only the log records the failure, which is a `log-error`.
-An archive job holds a connection while it sleeps through a slow upload, eight tasks over a pool of three, so the pool runs dry, the last tasks fail on the connection timeout, and the job is slow as well.
+An archive job holds a connection while it sleeps through a slow upload, eight tasks over a pool of three, so the pool has no free connection, the last tasks fail on the connection timeout, and the job is slow as well.
 Every reminder starts a thread that waits for an acknowledgement that never comes, so the thread count climbs until a cap that keeps the process alive, which is a `thread-growth`.
 The jobs are `@WithSpan` methods called from a `ScheduledExecutorService`, so each run is a root `INTERNAL` span, which is what a xref:design.adoc#endpoint-identity[job] is.
 
 silk-bookstore::
 A Spider Silk application with jte pages and a JSON API, over spring-jdbc and an H2 file database, on port 8081.
-About 200,000 rows are seeded, so an unindexed `LIKE '%…%'` search is a real slow query.
+About 200,000 rows are seeded, so an unindexed `LIKE '%…%'` search is slow because it scans them, with no artificial delay.
 A `SLEEP` alias makes one query slow on purpose, one page runs N+1 queries, one endpoint throws, and one endpoint sleeps without running any SQL.
 
 load-gen::
@@ -81,8 +81,8 @@ The load generator runs under the agent here as well, named `load-gen`, so its c
 
 === demo.sh
 
-`scripts/demo.sh` is xref:modes.adoc#agent[agent mode] four times over, with no extra process.
-Each application starts from its own `installDist` script or boot jar with the agent on the command line and hosts its own Spider Sense, so there are four UIs and four pictures.
+`scripts/demo.sh` runs each of the four applications in xref:modes.adoc#agent[agent mode], with no extra process.
+Each application starts from its own `installDist` script or boot jar with the agent on the command line and hosts its own Spider Sense, so there are four UIs, on the ports in the table below.
 The load generator runs without the agent here.
 
 [cols="1,1,1",options="header"]
@@ -110,7 +110,7 @@ The four share the one H2 file under `~/db/spider-sense/`, so `java -jar "$SENSE
 
 == After the applications stop
 
-The data is in an H2 file under `~/db/spider-sense/`, which outlives every process that wrote to it.
+The data is in an H2 file under `~/db/spider-sense/`, which stays after every process that wrote to it has stopped.
 `java -jar spider-sense.jar` opens the same screens on the same rows once the demo has been stopped.
 
 .The standalone UI showing every service after the applications were stopped
@@ -118,7 +118,7 @@ image::services-standalone.jpg[The Services page listing the example application
 
 == What to do with them
 
-The examples are the shortest way to see each page with real data on it, and the manual describes the agent loop against them.
+The examples put data on every page of the UI, and the manual's walk through the agent loop runs against them.
 Start `scripts/demo-shared.sh`, let the load generator run for a minute, and then read the findings:
 
 [source,bash]
@@ -129,7 +129,7 @@ java -jar "$SENSE" findings --since=15m
 Each finding points back at one of the faults above, so xref:findings.adoc[Findings] can be read against code that is known to be wrong.
 The web applications produce `n-plus-one`, `n-plus-one-http`, `slow-query`, `slow-endpoint`, `slow-external` and `error`.
 `batch-worker` adds `slow-job`, `log-error`, `pool-exhausted` and `thread-growth`, and it is the one service on which `check` has nothing to judge, because a job is never a request.
-xref:agent-loop.adoc#the-loop[The Loop] walks the whole cycle on them.
+xref:agent-loop.adoc#the-loop[The Loop] gives the steps to run on them next: mark, exercise, `findings`, fix, `compare`, `check`.
 
 [#hand-it-to-an-agent]
 == Handing the demo to an agent
@@ -160,4 +160,4 @@ Real sessions of it are replayed in a terminal, from the event stream each agent
 Each session is two tables in the same DoltHub database as the recorded UI.
 `scripts/agent-demo.sh record claude en` records one, and `scripts/agent-demo.sh push` pushes the sessions there.
 xref:design.adoc#the-agent-demo[The agent demo] describes how a session is recorded and replayed.
-xref:agent-quickstart.adoc[Quick Start for Agents] lists the prompts that work from there.
+xref:agent-quickstart.adoc[Quick Start for Agents] lists further prompts, each with the commands the agent runs for it.

@@ -1,7 +1,7 @@
 = Findings
 :navtitle: Findings
 
-A finding is one thing worth fixing, found by rules over a window.
+A finding is one problem a rule detects in the data of a window: an error or an `ERROR` log record, a statement or an outbound call repeated within one request, a slow query, endpoint, job or outbound call, an exhausted connection pool, a JVM whose collections, heap or thread count pass a limit, or a resolved finding that came back.
 
 `GET /api/findings?since&until&service&limit=20&hideAcked=false&format=text|json` answers them, and the CLI command is:
 
@@ -19,7 +19,7 @@ xref:marks-and-compare.adoc#time-selectors[Time selectors] define the window, wh
 Findings are ranked by severity (`high` before `medium` before `low`), then by kind, then by impact within a kind, then by id, so the list is stable between two calls over the same data.
 The one exception is an `error` that echoes another service's error, which comes after the other errors (<<error,error>>).
 No rule produces `low` today.
-The `low` severity is reserved for gentler kinds.
+The ranking and the UI's severity order already hold it, for a later rule that is less severe than `medium`.
 The kind order is `regression`, `error`, `n-plus-one`, `n-plus-one-http`, `slow-query`, `slow-endpoint`, `slow-job`, `slow-external`, `log-error`, `pool-exhausted`, `gc-pause`, `heap-pressure`, `thread-growth`.
 Each kind below names the impact number it is ranked by.
 A `regression` is always `high`, so regressions come first, ranked among themselves by the order of their original kinds before their impact.
@@ -34,7 +34,7 @@ An endpoint that `spidersense.ignore.endpoints` excludes (xref:configuration.ado
 An entry span is what xref:design.adoc#endpoint-identity[Endpoint identity] defines, and it is what every count of requests below counts.
 
 The three JVM kinds, `gc-pause`, `heap-pressure` and `thread-growth`, read the same `metric_point` series the xref:pages.adoc#jvm[JVM page] draws.
-A run that is slow because it is collecting or swapping is therefore named for what it is, instead of producing `slow-endpoint` findings that point at the wrong thing.
+A run that is slow because the JVM is collecting or its heap is nearly full therefore has a `gc-pause` or a `heap-pressure` finding that names the cause, where its `slow-endpoint` findings alone would point at the endpoints' code.
 
 [#fields]
 == What every finding carries
@@ -82,7 +82,7 @@ A run that is slow because it is collecting or swapping is therefore named for w
 | The service the finding is about.
 
 | `title`
-| One line, the claim, with no number a person would not say aloud.
+| One line naming the subject and what is wrong with it, with a number only where it identifies the problem, such as the repeat count of an N+1 or the p95 of a slow query. The other numbers are in `why`.
 
 | `why`
 | The numbers that justify the claim, in a sentence. Quote this rather than restating it.
@@ -133,7 +133,7 @@ A downstream service's query belongs to that service's endpoint, a request the s
 An `@Async` span that runs on after the response counts only what it did before it.
 `share` is that self time over the duration of the top spans in that trace, which are the endpoint's entry spans or the job's run.
 `category` is `db`, `http`, `internal` or another span category.
-It is the first clue when `dbShare` is low.
+When `dbShare` is low, it names the span to look at first.
 In the text rendering it is one line, `hot span: <name> · <selfMs> self · <share>`, such as `hot span: SELECT order_line · 312.4 ms self · 62.0%`.
 It is `null` only when the finding has no trace.
 
@@ -162,7 +162,7 @@ Each kind takes its `code` from one place.
 The *Code* list of the xref:pages.adoc#query[query page] reads a query group the way `slow-query` does, whether the group is slow or not.
 
 A stack trace is reduced to its application frames by dropping known framework prefixes: `java.`, `javax.`, `jdk.`, `sun.`, `com.sun.`, `jakarta.`, `org.springframework.`, `org.hibernate.`, `org.eclipse.jetty.`, `org.apache.`, `io.opentelemetry.`, `com.zaxxer.`, `org.h2.`, `net.benelog.spidersilk.`, `kotlin.`, `scala.`, `reactor.`, `io.netty.`, `ch.qos.logback.`, `org.slf4j.`, `org.junit.`, `gg.jte.`, `org.postgresql.`, `com.mysql.`, `org.mariadb.`, `oracle.`, `com.microsoft.sqlserver.`, `org.sqlite.`, `org.hsqldb.`, `org.jooq.`, `org.mybatis.`, `com.mongodb.`, `io.lettuce.`, `redis.clients.`, `com.fasterxml.`, `com.google.`, `kotlinx.`, `okhttp3.`, `feign.`, `io.grpc.` and `org.jboss.`.
-A JDBC driver, a data-access library, a JSON mapper or a client throws from frames of its own, so its prefix is on the list: otherwise its throwing frame would be the first application frame of every failure that passes through it, and one error group would swallow them all.
+A JDBC driver, a data-access library, a JSON mapper or a client throws from frames of its own, so its prefix is on the list: otherwise its throwing frame would be the first application frame of every failure that passes through it, and all of those failures would fall into one error group.
 When that heuristic guesses wrong, `spidersense.app.packages=com.acme,org.acme`, a comma-separated list, replaces it with an allowlist.
 A frame of a generated class is never an application frame, whatever its package and whatever the allowlist says: one that holds `$HibernateProxy`, `+$$SpringCGLIB$$+`, `+$$EnhancerBySpringCGLIB$$+`, `+$$FastClassBySpringCGLIB$$+` or `$ByteBuddy$`, or whose position is `<generated>`.
 Such a class lives in the application's package, but its frame is a proxy's, so the `n-plus-one` of a lazily loaded association names the line that touched it rather than `+Product$HibernateProxy.getName(Unknown Source)+`.
@@ -174,14 +174,14 @@ The line that went wrong is usually under `Caused by:`, and reading the trace to
 The same order holds for `error`, for `log-error` and for the *Code* list of the xref:pages.adoc#errors[error page].
 When no `spidersense.app.packages` narrows it, the first frame of that order is the one an error group is keyed on (xref:design.adoc#errors[Errors]).
 
-A frame whose file is under the xref:configuration.adoc#source-dirs[source roots] is worth more than its name.
+A frame whose file is under the xref:configuration.adoc#source-dirs[source roots] is shown with more than its name.
 The UI shows its five source lines and links it into your editor, and the CLI's `findings` names the change that last touched its line (<<source-lines>>).
 The text rendering itself carries neither: an agent opens the file on its own.
 
 [#source-lines]
 === Source lines and the suspect change
 
-Spider Sense runs on the machine the source is on, so a frame is one file read away from the line it names, and two `git` commands away from the change that last touched it.
+Spider Sense runs on the machine the source is on, so it reads the line a frame names from the source file, and asks `git` for the change that last touched it.
 
 A frame `orders.OrderService.load(OrderService.java:41)` resolves to the first `<root>/orders/OrderService.java` that exists under the roots of `spidersense.source.dirs` (xref:configuration.adoc#source-dirs[Source roots]).
 By default the roots are `src/main/java` and `src/main/kotlin` of the working directory and of each of its immediate subdirectories, which covers a single-module build and a multi-module one.
@@ -201,7 +201,7 @@ xref:cli.adoc#suspect-change[The suspect change] specifies that line.
 === The schema block
 
 A `slow-query` or `n-plus-one` finding of a service that ran under the agent also says which of the columns the statement filters on carry no index.
-That is a fact read from the database rather than a guess from the statement.
+The indexes are the ones the database's catalog reports, not ones inferred from the statement's text.
 
 [source,json]
 ----
@@ -245,11 +245,11 @@ A column an index carries second is served no better by it than a column no inde
 A function-wrapped column is matched by its name, so an index on `name` takes `lower(name)` out of `unindexed`.
 The statement shows whether an expression index is what is really needed.
 The other way round, an index whose first key part is an expression serves the columns the expression names, so once `create index … on customers (lower(email))` exists, `customers.email` leaves `unindexed`: PostgreSQL reports that key part as `lower((email)::text)`.
-MySQL reports no column for a functional key part, so there such a key part keeps its place as an empty name (`idx_customer_email_lower ()`), the index serves no predicate, and the plan is what confirms it.
+MySQL reports no column for a functional key part, so there such a key part keeps its place as an empty name (`idx_customer_email_lower ()`), the index serves no predicate, and `EXPLAIN` is the way to confirm that the statement uses it.
 The column after it is not the index's first: `create index … on orders ((lower(email)), status)` is listed as `idx (, status)` and leaves `orders.status` in `unindexed`.
 
 An unqualified name is never the database's own catalog table, such as H2's `INFORMATION_SCHEMA.USERS` for a `users`, and the extension looks it up in the connection's current schema first (xref:design.adoc#index-catalog[The index catalog]).
-The block is `null` rather than wrong whenever the parse cannot vouch for it: a table the catalog has no row for (the application ran in standalone mode or without the extension, or no statement on that table has run since the application started under the agent, or the statement names a schema, `archive.items`, in which the catalog has no such table), one name in two schemas of the same statement (`s1.items a, s2.items b`), whose columns cannot be told apart, an unqualified name the catalog holds in two schemas (`orders` with both `public.orders` and `audit.orders` read), since which one the database resolved it to cannot be told from the statement, a statement whose tables the scanner does not find, a column it cannot attribute to one table, such as an unqualified column in a join or beside a derived table (`from (select …) d, items where total > ?`) or the alias of a subquery, or a statement of 1,999 characters or more, which the store may have cut inside its `where` clause (xref:storage.adoc#schema[`db_statement`]).
+The block is `null` whenever the parse cannot attribute every table and column of the statement with certainty: a table the catalog has no row for (the application ran in standalone mode or without the extension, or no statement on that table has run since the application started under the agent, or the statement names a schema, `archive.items`, in which the catalog has no such table), one name in two schemas of the same statement (`s1.items a, s2.items b`), whose columns cannot be told apart, an unqualified name the catalog holds in two schemas (`orders` with both `public.orders` and `audit.orders` read), since which one the database resolved it to cannot be told from the statement, a statement whose tables the scanner does not find, a column it cannot attribute to one table, such as an unqualified column in a join or beside a derived table (`from (select …) d, items where total > ?`) or the alias of a subquery, or a statement of 1,999 characters or more, which the store may have cut inside its `where` clause (xref:storage.adoc#schema[`db_statement`]).
 It says nothing about selectivity, wildcards or the plan.
 The `spider-sense-sql-tuning` skill and `EXPLAIN` answer those questions.
 The block lets the skill write the index without a round trip to the database.
@@ -272,7 +272,7 @@ The xref:pages.adoc#findings[Findings page] shows the block under the statement,
 [#time]
 === Where the time went
 
-One trace is an anecdote, so a `slow-endpoint` and a `slow-job` also answer "where did the time go" over many.
+One trace may not be typical, so a `slow-endpoint` and a `slow-job` finding also say where the time went over a sample of up to 20 traces.
 `hotSpans` names the three summaries that took the most time, and `breakdown` says what kind of work the time was.
 
 [source,json]
@@ -283,7 +283,7 @@ One trace is an anecdote, so a `slow-endpoint` and a `slow-job` also answer "whe
 ----
 
 Both are computed over the finding's sample: the 20 slowest traces of the endpoint or the job in the window, of which the first three are the `traces` the finding carries.
-The sample is twenty traces rather than every trace because the answer is read out of the spans themselves rather than out of an aggregate, and the slowest twenty are where a slow endpoint's time is.
+The sample is twenty traces rather than every trace because the self times are computed from each trace's spans rather than from an aggregate, and the slowest twenty are the requests that make the endpoint slow.
 A share is therefore a share of those traces' time, while the finding's own `totalMs` stays the window's.
 Each trace is read whole or not at all: when the service's spans in the twenty pass 20,000, the sample stops at the last whole trace under that count, slowest first, and the slowest is always read.
 A trace read in part would cut off whatever lies under a parent it missed and move that time into the wrong share.
@@ -388,7 +388,7 @@ $ java -jar spider-sense.jar findings --since=before
 
 A finding of any other kind that was resolved and has come back since.
 <<resolutions,Resolutions>> says when a finding counts as back.
-It is always `high` and always first, so a fix that did not hold is the first thing the list says.
+It is always `high` and always first, so a finding that came back after its fix is at the top of the list.
 
 The id, `subject`, `title`, `statement`, `code`, `traces` and `schema` are those of the finding it is, and the impact it is ranked by is its original kind's.
 `numbers` starts with `resolvedAt`, the instant of the resolution, `note`, the resolution's note or `null`, and `originalKind`, followed by the original kind's own numbers.
@@ -412,7 +412,7 @@ Read it as: this endpoint ran that statement `medianRepeats` times in one reques
 `affected` well below `requests` means only some inputs trigger it, which usually points at a branch or a lazily loaded collection that is only touched sometimes.
 `code` is the call site of the fifth repeat, so it names the line that issues the repeated statement.
 When no span of the group carries a stack, as in an application run without the extension, `code` comes from the group's newest span and is usually empty.
-The trace tree then names the loop.
+The trace tree then shows the repeats, collapsed into `× n` after the third, under the span that runs the loop.
 The <<schema,schema block>> names the tables the repeated statement touches, the indexes they carry, and the columns it filters on that no index serves.
 
 What to do:
@@ -423,7 +423,7 @@ What to do:
   Chunk a very large key set rather than sending one enormous `IN`.
 * An `IN` list with a varying number of parameters produces a new statement text per size, so Spider Sense groups those calls separately.
 
-After the fix, `compare` should show the query's `calls/req` down to 1 and the endpoint's verdict `better`, and `check --max-queries-per-request=` locks it in.
+After the fix, `compare` should show the query's `calls/req` down to 1 and the endpoint's verdict `better`, and `check --max-queries-per-request=` fails from then on if the count rises again.
 
 [#n-plus-one-http]
 === n-plus-one-http
@@ -432,7 +432,8 @@ The same outbound HTTP call runs 5 or more times under the same entry span in on
 It is the N+1 an ORM cannot cause: a loop that fetches one remote resource per item.
 The trace shows it as a run of `CLIENT` spans of category `http` under one entry span.
 The severity, the impact, the evidence traces, the text rendering and the five `numbers` are the same as for `n-plus-one`, measured over the repeated call rather than the repeated statement.
-`statement` is `null`, `subject.endpointId` is the endpoint, and `subject.target` names the host that was called, so the callee's own findings are one filter away.
+`statement` is `null`, `subject.endpointId` is the endpoint, and `subject.target` names the host that was called.
+When that host is another traced service, the trace names the service where the call enters it, and `findings --service=<that service>` lists the callee's own findings.
 The title is `<endpoint> calls <call> <medianRepeats> times per request`:
 
 ----
@@ -467,7 +468,7 @@ What to do:
 * *Move the join to the callee*: when every item needs the same enrichment, let the callee return it with the list rather than answering one item at a time.
 * When none of these is possible, make the calls concurrently, which shortens the request without removing the load.
 
-`check --max-n-plus-one=0` fails on this kind as it does on `n-plus-one`: to a caller, a loop of queries and a loop of calls are one mistake.
+`check --max-n-plus-one=0` fails on this kind as it does on `n-plus-one`, because the rule counts the findings of both kinds (xref:check.adoc#rules[Check]).
 
 [#slow-query]
 === slow-query
@@ -485,14 +486,14 @@ The summary alone would title a search and two reports over one table alike, and
 `numbers`: `calls`, `slowCalls`, `p50Ms`, `p95Ms`, `maxMs`, `totalMs`, `callers` (the endpoint, service and call count of the nearest entry span up the parent chain, as xref:api.adoc#query-stats[`QueryStats.callers`] has them, leaving out the calls of an ignored endpoint's trace, which the queries page still lists).
 
 A p95 far above p50 is a query that is fast for most inputs and slow for some, which usually means a plan that degrades with the data rather than a statement that is always wrong.
-`callers` says which endpoints pay for it, and the trace ids give the individual calls.
+`callers` lists the endpoints that ran it with their call counts, and the trace ids give the individual calls.
 The <<schema,schema block>> names the tables the statement touches, the indexes they carry, and the columns it filters on that no index serves.
 
 What to do:
 
 * *Add the index* the predicate needs, which the schema block's `unindexed` lists by name.
-  A leading wildcard (`like '%graph%'`) defeats an index.
-  Search that genuinely needs an infix match belongs in a search index.
+  A predicate with a leading wildcard (`like '%graph%'`) cannot use an index.
+  Search that needs an infix match needs a search index instead, such as a PostgreSQL trigram or full-text index, H2's `FT_*` functions or Lucene.
 * *Rewrite the shape*: a correlated subquery per row becomes a join, an unbounded `select count(*)` becomes a bounded count, and an `order by` over an unindexed column becomes an indexed one.
 * *Stop selecting what is not needed*: a projection instead of an entity, or named columns instead of `select *`.
 * *Page* when the endpoint does not need the whole result: `Pageable` in JPA, `limit`/`offset` or a keyset predicate in SQL.
@@ -516,17 +517,17 @@ A downstream service's statements are that service's endpoint's, and so are the 
 
 * *High `dbShare`* means the endpoint is not the problem and its queries are.
   Look for an `n-plus-one` or `slow-query` finding with this endpoint among its `callers`, and fix it there.
-* *Low `dbShare`* means the time is elsewhere.
+* *Low `dbShare`* means the time went to outbound calls or to the endpoint's own code.
   <<time,`breakdown`>> says whether it is the network or the endpoint's own code, `hotSpans` names the three summaries that took the most of it, and the slowest trace from `traces` shows the rest.
   `hotSpan` names the span with the largest self time in the first evidence trace.
-  A `CLIENT` span that dominates the duration is the answer, and so is a long stretch with no child spans at all, which is the endpoint's own code.
+  A `CLIENT` span that takes most of the duration is the cause, and a long stretch with no child spans at all is the endpoint's own code.
 
 What to do:
 
-* A `CLIENT` span whose child `SERVER` span is nearly as long moves the question to the other service, and the same loop applies there with `--service=` set to it.
+* A `CLIENT` span whose child `SERVER` span is nearly as long means the time was spent in the other service, so run `findings` again with `--service=` set to it.
 * A `CLIENT` span much longer than the `SERVER` span it wraps is connection setup, queueing or serialisation, not the callee.
 * For the endpoint's own code, look for work done per request that could be done once, such as compiling a pattern, building a client or reading a file.
-  An unbounded collection built in memory and a sleep are the other usual suspects.
+  An unbounded collection built in memory and a sleep are the other common causes.
 * An endpoint that fans out to several independent calls can run them together rather than in sequence.
   The trace tree shows sequential `CLIENT` spans laid end to end when it does not.
 
@@ -544,11 +545,12 @@ Severity and impact are the same as `slow-endpoint`.
 `numbers`: `runs`, `p50Ms`, `p95Ms`, `maxMs`, `totalMs`, `dbCallsPerRun`, `dbMsPerRun`, `dbShare`, which are the measures of `slow-endpoint` over the job's runs, then `hotSpan`, `hotSpans` and `breakdown`.
 A database span is the run's when its parent chain reaches the run without passing an entry span: a request the job makes to its own service is that request's work, not the job's.
 
-A job is work the application did to itself, so it is never an entry span.
+A job is started by the application itself, not by an incoming request, so it is never an entry span.
 It is in no request count, in no Apdex and in no `check` verdict, and this finding is the one place a slow scheduler tick or batch step is reported.
 
-`dbShare` forks the same way it does for `slow-endpoint`.
-A high `dbShare` means the job's queries are the problem, and a job is where an N+1 hides best, because nobody is waiting for it.
+`dbShare` is read as it is for `slow-endpoint`.
+A high `dbShare` means the job's queries are the problem.
+An N+1 in a job goes unnoticed more easily than one in a request, because no caller waits for the job to finish.
 The <<n-plus-one,`n-plus-one`>> rule counts repeats under an entry span, and a job is none, so it does not report an N+1 inside a job, and neither does `check`.
 `dbCallsPerRun` and the `count` of a statement in `hotSpans` (`×8` in the text) are where it shows: a statement that runs once per row of the batch.
 A low `dbShare` means the time is the job's own code, and <<time,`breakdown`>> and `hotSpans` say where it went before a trace has to be opened.
@@ -571,21 +573,21 @@ Severity and impact are the same as `slow-endpoint`.
 
 `numbers`: `calls`, `errors`, `p50Ms`, `p95Ms`, `maxMs`, `totalMs`, `callers` (as `slow-query` has them: the entry spans up the chain).
 
-Open the slowest trace from `traces` first, to decide whose problem it is.
+Open the slowest trace from `traces` first, to see whether the time was spent in the callee or on this side of the call.
 When the callee is traced too, its `SERVER` span is in the same tree.
-A `SERVER` span nearly as long as the `CLIENT` span moves the question to that service.
+A `SERVER` span nearly as long as the `CLIENT` span means the time was spent in that service.
 A `CLIENT` span much longer than the `SERVER` span it wraps is connection setup, queueing or serialisation on this side.
 
 What to do:
 
 * *Stop making the call per request* when the answer barely changes: cache it, or fetch it once at startup.
 * *Make one call instead of N.*
-  A call inside a loop is the N+1 of the network, and it is worse than the database's because the latency is a round trip.
+  A call inside a loop is the HTTP form of an N+1 (<<n-plus-one-http,n-plus-one-http>>), and each repeat adds a network round trip to the request.
 * *Run independent calls together* rather than end to end.
 * *Reuse the client.*
   A `RestClient` or `HttpClient` built per request builds a connection pool per request.
 * *Set timeouts.*
-  A call with no timeout turns the callee's bad minute into this service's bad minute.
+  A call with no timeout waits for as long as the callee takes to answer, so a callee that stalls for a minute stalls this service's requests for that minute.
 
 [#error]
 === error
@@ -602,7 +604,7 @@ Such a span carries `error.type` `500` and no message, so its title names the ca
 The caller's endpoint follows as `in <endpoint>` when it is another span than the call itself, which a client root span, such as a load generator's request, is not.
 When the service it called also failed, the `SERVER` span under the call failing in every one of the finding's `traces`, `numbers` ends with `failedIn`, that service's name, and the `why` says so: the callee's own `error` finding is the cause, and this one is its echo in the caller.
 Only the server span a call of the group reached counts, so a service in the middle of a chain names the service it called, never its own caller or a service further down.
-Such an echo is ranked after every `error` that is not one, whatever its count, so the failure is read where it happened first.
+Such an echo is ranked after every `error` that is not one, whatever its count, so the finding of the service that failed comes before the findings of its callers.
 
 The group is the service, the root cause's type and the innermost application frame, so one row is one line throwing one exception rather than one occurrence.
 A wrapper such as Spring's `DataAccessException` or `ServletException` does not split a bug by the SQL or request its message embeds, and does not merge unrelated causes under its one type.
@@ -617,12 +619,13 @@ What to do, after reading the top frame:
 * *A bug*: the code cannot handle an input it will receive.
   Fix the code, and add the test that reproduces it.
 * *An expected condition answered as a failure*, such as a business rule violated or an entity not found.
-  It should still be visible, but it should answer the client properly rather than escape as a 500.
+  Answer the client with a 4xx status rather than let the exception escape as a 500.
+  The Endpoints table still counts those answers in the endpoint's status codes (xref:pages.adoc#services[Services, Endpoints]).
   An `@ExceptionHandler` that answers `409 Conflict` is the usual fix.
 * *A dependency failing*: the trace shows the `CLIENT` span that failed first.
 
 A message that carries the identifier (`Order 42 is already shipped`) still groups correctly, because Spider Sense normalises the digits away.
-`check --max-errors=0` over a window that starts at the restart locks the fix in.
+`check --max-errors=0` over a window that starts at the restart fails if the error occurs again.
 
 [#log-error]
 === log-error
@@ -640,20 +643,20 @@ The message is normalised as an error message is.
 `count` covers every uncovered record of the window, never the first rows read, because `check --max-log-errors` sums it.
 
 This is what `catch (Exception e) { log.error(…, e); return fallback; }` leaves behind: no span error, no exception event, one line in the log, and a request that answered 200 with the wrong answer.
-A record whose trace has an error span is already reported by an `error` finding and is not counted twice, so a `log-error` is by construction the failure nothing else tells you about.
+A record whose trace has an error span is already reported by an `error` finding and is not counted twice, so a `log-error` is a failure that no `error` finding reports.
 `code` comes from the record's `exception.stacktrace` when the logging bridge exported a throwable.
 `logs --severity=ERROR --q=<logger>` lists the records themselves.
 
 What to do, after reading the top frame:
 
 * *A real failure being swallowed.*
-  Let it fail, or answer the client properly, so the failure is visible where it is decided rather than only in a log.
+  Rethrow it, or answer the client with an error status, so the failure shows in the span and in the response rather than only in a log.
 * *An expected condition logged as an error*, such as a validation failure, a cache miss or a retry that then succeeded.
   Log it at `WARN` or `INFO`, because `ERROR` should mean "somebody has to look".
 * *A dependency failing*: the trace, when there is one, shows the `CLIENT` span that failed first.
 * When the fallback is the right behaviour, keep it and make it visible: record it as a counter, or set the span's status, so the endpoint's numbers say how often the degraded path was taken.
 
-`check --max-log-errors=0` over a window that starts at the restart locks the fix in.
+`check --max-log-errors=0` over a window that starts at the restart fails if the record is logged again.
 
 [#pool-exhausted]
 === pool-exhausted
@@ -669,7 +672,7 @@ An application's full pool beside its tests' idle one is therefore exhausted, an
 There are no `traces`, because the finding comes from the pool's metrics rather than from a span.
 
 `pendingMax` above zero means threads waited for a connection, and `usedMax` equal to `max` means the pool was full.
-A pool at its limit is a symptom with two causes worth considering.
+A pool at its limit has two usual causes.
 
 What to do:
 
@@ -677,7 +680,7 @@ What to do:
   A connection taken outside a `try`-with-resources, a transaction left open, or a stream consumed after the transaction that produced it ended.
   In Spring, work that opens a transaction and then makes a slow HTTP call holds a connection for the length of that call, so move the call outside the transactional method.
 * *A pool too small for the concurrency.*
-  This cause is real, but rule out connections not returned before raising the ceiling, because a leak exhausts any size.
+  Rule out connections not returned before raising the pool's maximum, because a leak exhausts a pool of any size.
 * `spring.datasource.hikari.leak-detection-threshold=20000` proves which of the two it is: it logs the stack that took a connection and did not give it back, and those log lines are in `logs`.
 
 A pool at its limit also shows as endpoints whose p95 rises while their `dbMsPerRequest` does not, because the wait happens before any database span starts.
@@ -696,8 +699,8 @@ A collector that several processes of the service export, an application and its
 `numbers`: `gc`, `action`, `worstMs` (the longest single collection), `shareMax` (from 0 to 1, the worst export interval's collection time over its length), `collections` (over the window), `at`.
 There are no `traces` and no `code`.
 
-A collection over `slow.request.ms` stops every application thread for that long, so a request unlucky enough to be running looks slow for no reason of its own.
-`shareMax` is the other half of the question: many short collections that add up to a tenth of the wall clock are a throughput problem even when no single one is long.
+A collection over `slow.request.ms` stops every application thread for that long, so a request running at that moment is slower by the length of the pause, whatever its own code does.
+`shareMax` covers the other case: many short collections that add up to a tenth of an export interval are a throughput problem even when no single one is long.
 Read this finding before the `slow-endpoint` findings of the same window.
 
 What to do:
@@ -706,7 +709,7 @@ What to do:
   The usual sources are a whole result set loaded to return a page of it, a string built by concatenation in a loop, and a response serialised into memory rather than streamed.
 * *Then the heap.*
   A young generation too small for the allocation rate collects constantly, and `-Xmx` and `-Xms` set to the same value avoid the resizing pauses of a growing heap.
-  On a development machine the real fix is often that the JVM was given 256 MiB and the workload wants more.
+  On a development machine the cause is often a JVM started with a small heap, such as 256 MiB, for a workload that needs more.
 
 `findings --since=start` after the change says whether the pauses are gone.
 A `heap-pressure` finding beside this one says the heap is the cause rather than the allocation rate.
@@ -723,15 +726,15 @@ A heap is one process's: when several processes export the service, each one's u
 `numbers`: `usedMax`, `limit` (both in bytes), `ratioMax` (from 0 to 1), `at` (the worst point).
 There are no `traces`.
 
-A heap at 90% of its limit is a run that is about to spend its time collecting, and it usually arrives with a `gc-pause` finding.
-The question is what the heap is holding.
+A JVM whose heap is at 90% of its limit is about to spend its time collecting, and a `gc-pause` finding usually appears in the same window.
+The fix depends on what the heap is holding.
 
 What to do:
 
 * *Something unbounded*: a cache with no maximum, a list of everything read in a loop, a `ThreadLocal` never cleared, a collection on a long-lived object that only grows.
   Give the cache a maximum size and an expiry.
-* *A whole result set in memory*: streaming, paging or a projection turns the peak into a plateau.
-* *A heap genuinely too small* for the workload, which is the last thing to conclude rather than the first.
+* *A whole result set in memory*: streaming, paging or a projection keeps less of it in memory at once.
+* *A heap genuinely too small* for the workload, which is to be concluded only after the other two are ruled out.
 
 The xref:pages.adoc#jvm[JVM page]'s memory chart over the same window says which of the three it is.
 A sawtooth that returns to the same floor is allocation, and a floor that climbs is something being retained.
@@ -748,7 +751,7 @@ The first and the last point are each process's own: when several processes expo
 `numbers`: `first`, `last`, `max`, `at` (the last point).
 There are no `traces`.
 
-Threads that only go up are threads nobody is stopping, and each one costs a stack.
+A thread count that only rises means threads are started and never stopped, and each thread reserves memory for its stack.
 A count settling at a new plateau after a burst is a pool that grew to its maximum, which is fine.
 A count that climbs for as long as the window does is a leak.
 
@@ -764,7 +767,7 @@ The xref:pages.adoc#jvm[JVM page]'s thread chart shows whether the count plateau
 [#acknowledgements]
 == Acknowledgements
 
-An acknowledgement takes a known finding out of the way without hiding it.
+An acknowledgement moves a known finding to the bottom of the list without removing it.
 A report endpoint that is slow by design, or a query that will stay slow until the schema changes, otherwise sits at the top of every answer and hides the new problem under it.
 
 [source,bash]
@@ -797,7 +800,7 @@ In the text rendering its severity column reads `acked`, and the heading counts 
 An acknowledgement is one row, `(finding_id, at, note)` in the `ack` table (xref:storage.adoc#schema[Storage]), kept until it is withdrawn or the data is cleared.
 Acknowledging again replaces the row, and so does acknowledging a resolved finding.
 `ack` and `unack` write in the xref:cli.adoc#fallback[direct-file path] as `mark` does.
-Acknowledgements are the reader's rather than the session's, so they are not exported.
+An acknowledgement is a decision of whoever reads the findings, not part of the collected data, so an export leaves it out.
 
 Over HTTP:
 
@@ -817,7 +820,7 @@ Never acknowledge a finding to make `check` pass.
 [#resolutions]
 == Resolutions
 
-A resolution says "I fixed this; tell me if it comes back".
+A resolution records that a finding was fixed, so that `findings` reports it as a `regression` if it occurs again.
 It differs from an acknowledgement in one thing only: a resolved finding that recurs becomes a `regression`, ranked above everything else, while an acknowledged one stays acknowledged and dimmed.
 
 [source,bash]
@@ -887,7 +890,7 @@ With none, as for an imported session without marks or a sender that reports no 
 The rules run over the previous run once per service of the answered page, with the same thresholds as over the window.
 Only the rules of the kinds the service has on the page run there, and they produce ids alone: no evidence traces, no code frames, no `hotSpans` and no schema block, since the state asks only whether an id is there.
 A previous run no longer changes once a newer `start` mark closes it, so a running Spider Sense keeps the ids it found for each service, previous run and kind in memory, and every later answer over the same run reads them from there instead of running the rules again.
-The first answer after a restart pays for the previous run, and the answers after it cost what the window costs.
+The first answer after a restart therefore runs the rules over the previous run as well as over the window, and the answers after it run them over the window alone.
 
 In the text rendering, `state` is a column between `severity` and `kind`.
 `check` does not read the state.

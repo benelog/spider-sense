@@ -22,7 +22,7 @@ All data comes from xref:api.adoc[the HTTP API], and the page never renders serv
 === The name
 
 "Spider Sense" is the sibling of "Spider Silk": Silk is the web a spider builds, and Sense is what the spider feels through it, the tingle when something on the web moves.
-The UI leans on that image without being cute about it: the product tells you when something is slow or broken before you go looking.
+In the UI the tingle is the sidebar's signal for a slow request, a slow query or an error: the logo's sensing arcs pulse once and the `tingles` entry shows a count, on whatever page is open.
 
 [#logo]
 === The logo
@@ -173,7 +173,7 @@ It is prefilled with `before` when no mark in the window is named `before`, and 
 When the service filter names one service, the mark records that service as its `service`.
 OK sends `POST /api/marks` and shows a toast naming the mark.
 The server refuses a name a selector reads as something else, such as `5m`, `now` or `start`, and the dialog stays open with the reason.
-Marking is your half of the loop an agent runs: mark, exercise, compare.
+A mark made here is the same row the CLI's `mark <name>` writes, so `findings --since=<name>` and `compare` read it.
 xref:marks-and-compare.adoc#marks[Marks] covers what a mark is and how the agent's side reads it.
 
 Service filter::
@@ -211,7 +211,7 @@ Live::
 On by default: the page re-fetches every 5 seconds, and the `to` of the window moves with the clock.
 The state comes from the hash when it says, as `live=1` or `live=0`, else from the choice remembered in `localStorage`, as the theme's is and with the same guard, else on.
 A press writes both, and every internal link carries what the hash says.
-While the tab is hidden no refresh runs, and when it shows again one runs at once, so a Live left on behind other tabs asks nothing.
+While the tab is hidden no refresh runs, and when it shows again one runs at once, so a Live left on in a background tab sends no request.
 The server's `stats` event (xref:api.adoc#events[Events]) drives a "spans/s" readout beside the toggle.
 With Live off the readout goes, and `as of 10:12:03` sits beside the time range in `--text-muted`: the moment the data on screen was asked for, updated by every load.
 It is a button that reads the page's data again, in full, on every page.
@@ -229,7 +229,7 @@ The tooltip reads the nearest point within one step of the series, or 16 px at t
 Over an empty stretch it stays hidden.
 
 The time-series charts of a page share a cursor.
-The pointer on one draws the cursor line and the points at that instant on all of them, so a moment reads across the charts.
+The pointer on one draws the cursor line and the points at that instant on all of them, so the values of one instant can be compared across the charts.
 The tooltip stays on the chart under the pointer.
 
 [#marks-on-charts]
@@ -247,13 +247,13 @@ With the pointer on a line, the tooltip lists its marks with their services and 
 A mark that names a service is drawn only when the service filter is off or is that service.
 The marks come from `GET /api/marks?limit=50`, which the shell fetches on every route change and every Live refresh and keeps in the shared state.
 Under a range that names a mark it asks for 500, the most the server gives, so a quiet service's `start` is still found behind other services' restarts.
-A page therefore never fetches them itself, and every chart gets them for free.
+A page therefore never fetches them itself, and every chart draws them from the shared state.
 
 [#tingle-badge]
 == The tingle badge
 
 When a `tingle` event arrives, the accent-coloured sensing arcs of the logo in the sidebar pulse once, a 600 ms CSS animation.
-The arcs pulse once, not continuously: the tingle is a signal, not a decoration.
+The arcs pulse once for an event and stay still between events.
 The badge on the sidebar's `tingles` entry counts rows of the xref:pages.adoc#overview[feed] rather than occurrences: one service, kind and title counts once since the last reset, however often it repeats.
 The pulse respects a reduced-motion preference.
 
@@ -364,7 +364,7 @@ A refusal, an answer with an error status, keeps the `Request failed` heading an
 Durations carry one decimal below 100 ms and none above, and are given in seconds (`s`) above 10 s.
 A chart's tooltip follows that rule, each duration carrying its own unit.
 A finding's title and `why` do not follow it: they are the text rendering's own sentences and keep its numbers, one decimal at any size, as in `p95 3,403.3 ms`.
-They are the bytes the `findings` command prints and xref:pages.adoc#copy-as-markdown[*Copy as Markdown*] copies, so the page and the CLI say a finding the same way.
+They are the bytes the `findings` command prints and xref:pages.adoc#copy-as-markdown[*Copy as Markdown*] copies, so the page and the CLI print the same title and `why` for a finding.
 A grouped message in them keeps its `?` masks, as in `request timed out after ?ms`, and the sample's exception chain on the error page holds the values.
 The records on the Logs page hold the values of a `log-error`, which has no error page.
 The ticks of an axis labelled `ms` stay in milliseconds, with thousands separators, so one axis never mixes two units.
@@ -405,7 +405,7 @@ A table that fits its panel keeps its header in view on a long page, stuck under
 A table that scrolls sideways, in a narrower window or beside an open drawer, does the same with a copy of its header, which shows once the header reaches the top bar.
 The copy has the header's columns and scrolls sideways with the table, without a scrollbar of its own, and its sort buttons sort as the header's do.
 A swipe or a wheel that starts on the copy moves the table, as one on the rows moves the copy, and the two reach the far right end together.
-It serves the eye and the pointer only: a screen reader and the keyboard meet the header itself.
+The copy is `aria-hidden` and out of the tab order, so a screen reader and the keyboard reach the header itself.
 The two swap as the panel's width changes.
 A row the keyboard reaches scrolls clear of the top bar and of a stuck header.
 
@@ -459,7 +459,7 @@ A toast is a polite live region that is in the page from the start, so a screen 
 === No external requests
 
 The UI makes no external request at all: the fonts are the system's, uPlot is vendored, and the logo is inline.
-The one exception is the recording, whose database is what it shows (<<recording,The recording>>).
+The one exception is the recording, which reads every answer from DoltHub's SQL API (<<recording,The recording>>).
 
 [#size]
 === Size
@@ -504,7 +504,7 @@ It answers `POST` and `DELETE` with 405, and `/api/source` with 404, since the f
 It replaces `EventSource` with one that never emits, and hides Live and Clear data, which would do nothing.
 Live stays off: `L` does nothing, a `live=` in the URL is dropped from it, no `as of` shows, and the `?` dialog leaves `L` out, so the recording never polls DoltHub for answers that cannot change.
 It puts one line above the top bar saying when the recording was made and what it holds (the four example applications and the load generator), where to start (Findings, or the agent demos of Claude Code and Codex over the same recording), and a link to the database.
-It is the one page of the UI that makes external requests, since the database is what it shows.
+It is the one page of the UI that makes external requests, since it reads every answer from DoltHub's SQL API.
 
 The Compare page offers only the comparisons the recording holds.
 `capture` asks by mark name, never with `until`, and keeps no refusal, so a pair of marks has an answer only when the server answered it.

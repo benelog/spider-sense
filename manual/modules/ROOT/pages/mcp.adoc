@@ -1,17 +1,17 @@
 = MCP
 :navtitle: MCP
 
-Spider Sense speaks the Model Context Protocol, so a host that cannot run a command still gets the answers the CLI gives.
+Spider Sense is a Model Context Protocol server, so a host that cannot run a command still gets the answers the CLI gives.
 
 Eight tools cover the loop: `status`, `findings`, `trace`, `mark`, `resolve`, `compare`, `check` and `sql`.
-Each one is the thinnest possible adapter over the agent-facing endpoints (xref:api.adoc#agent-endpoints[Agent-facing endpoints]).
+Each one is an adapter over the agent-facing endpoints (xref:api.adoc#agent-endpoints[Agent-facing endpoints]).
 A tool call is one call into the same handlers the CLI and the UI use, and its result is the same text rendering the matching command prints, so an MCP answer and a CLI answer over the same window are the same bytes.
 
 [#when]
 == When to use it
 
 MCP is for the host that has no shell.
-MCP and the CLI give the same answers, so what the host can reach decides between them.
+MCP and the CLI give the same answers, so the choice depends on whether the host can run a command.
 
 [cols="2,3",options="header"]
 |===
@@ -25,16 +25,16 @@ MCP and the CLI give the same answers, so what the host can reach decides betwee
 | MCP: `init --mcp`, or `http://127.0.0.1:4000/mcp`
 
 | CI or a build gate
-| `check`, whose exit code is the verdict, or the Gradle plugin's task (xref:gradle-plugin.adoc#check-task[Check as a build step])
+| `check`, which exits `0` when every rule is within its limit and `1` when one is over, or the Gradle plugin's task (xref:gradle-plugin.adoc#check-task[Check as a build step])
 
 | The application has crashed
 | the CLI, or MCP over stdio, because both open the H2 file in process
 |===
 
 WARNING: Do not enable both the CLI and MCP in one host.
-Two tools that give the same answer make the model choose between them and cost the schema twice.
+Two tools that give the same answer make the model choose between them, and the MCP tool schemas take up context for answers the CLI already gives.
 
-The skill teaches the loop for the CLI (xref:agent-skill.adoc[The Agent Skill]), and the MCP server's `instructions` field carries the same loop in one paragraph, so neither host is taught something the other is not.
+The skill teaches the loop for the CLI (xref:agent-skill.adoc[The Agent Skill]), and the MCP server's `instructions` field carries the same loop in one paragraph, so a host on MCP gets the same steps as a host on the CLI.
 
 [#transports]
 == The transports
@@ -50,7 +50,7 @@ The server is stateless.
 No session id is issued or required, `GET /mcp` is `405`, and a JSON array, the batch of older protocol revisions, is refused with `-32600`.
 A message is at most 1 MB (1,048,576 bytes), and a larger one is `413` with a JSON-RPC error `-32600` whose `id` is `null`, so the answer is still a JSON-RPC message.
 Over stdio such a call, forwarded to a running server, is a failed tool result saying so (<<stdio,stdio>>).
-An `MCP-Protocol-Version` header naming a revision this server does not speak is `400`.
+An `MCP-Protocol-Version` header naming a revision other than `2025-06-18`, `2025-03-26` or `2024-11-05` is `400`.
 A parameter of the wrong type, such as a `protocolVersion` that is not a string or `arguments` that are not an object, is `-32602`.
 A request whose `Origin` is not the server's own, or whose `Host` is not a name of this machine, is `403`, as on every endpoint (xref:api.adoc#conventions[API conventions]), which is the `Origin` check the transport asks of a server.
 So a web page, such as a browser-based agent or a browser extension, cannot call `/mcp`: its request carries an `Origin`, and no CORS preflight is answered.
@@ -186,5 +186,5 @@ A host that reaches a running Spider Sense over HTTP is configured by hand inste
 
 MCP over HTTP only::
 The first design served MCP on the existing port and nothing else, which is the least code.
-It was rejected as the only transport, because a host on the same machine then loses the one property that makes the CLI trustworthy after a crash: the H2 file can be read with the server gone.
+It was rejected as the only transport, because a host on the same machine could then ask nothing after the application crashed, while the CLI still reads the H2 file with the server gone.
 The stdio transport reuses the CLI's own decision, a server if one answers and the file otherwise, and adds no third way of answering.

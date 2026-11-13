@@ -15,12 +15,12 @@ With a service chosen in the top bar, the tiles, the chart, the Response summary
 
 . *Stat tiles*, in one row: requests, Apdex, error rate, p50, p95, p99, and rps.
 Each tile has the number large, the unit small, and a one-word caption.
-Colour appears only where it carries meaning.
+A tile takes a colour only when its value crosses a threshold.
 An error rate above 1% is `--err`, a p95 above the slow threshold is `--warn`, and Apdex is coloured as xref:ui.adoc#response-buckets[Response-time buckets and Apdex] says: `--err` below 0.7 and `--warn` below 0.85.
 The Apdex tile reads, for example, `0.93`, and its title names the T it was computed with.
 Every tile but Apdex is a link to the page behind its number, with the top bar's filter and range: requests and rps to the Traces page, the error rate to the Errors page, and p50, p95 and p99 to the Scatter.
 
-. *Findings*: the top five of `GET /api/findings?from&to&service&limit=5&hideAcked=true`, which are the UI's side of xref:findings.adoc[findings].
+. *Findings*: the top five of `GET /api/findings?from&to&service&limit=5&hideAcked=true`, the list the CLI's `findings` command prints (xref:findings.adoc[Findings]).
 A row carries a severity dot (`--err` for `high`, `--warn` for `medium`, `--text-muted` for `low`), the kind as a chip, the service chip, the title in bold, and the finding's `why` sentence dimmed on a second line.
 The first `code` frame follows in monospace when the finding has one.
 A row click goes where the finding points:
@@ -47,7 +47,7 @@ For a reader scrolled past the panel the scroll position moves by the same amoun
 A reader who can still see the panel is not moved, and the page corrects nothing after turning Live off, a change of the top bar's service or range, or a reload.
 A failure of theirs puts the error box and its *Try again* in the panel, and leaves the rest of the page as it is.
 The panel head links to *All findings* (`#/findings`).
-Because the panel asks with `hideAcked=true`, acknowledged findings, and resolved ones that have not come back, are left out, so the five are always ones nobody has dismissed, and regressions come first.
+Because the panel asks with `hideAcked=true`, acknowledged findings, and resolved ones that have not come back, are left out, so the five are always findings nobody has acknowledged or resolved, and regressions come first.
 With no finding in the window the panel says `Nothing worth fixing in this window.`
 
 . *Throughput and latency*: a uPlot chart, 220 px high, with a *Requests* | *Load* toggle in the panel head, remembered in the hash query as `chart=requests` or `chart=load` and carried by every internal link.
@@ -86,13 +86,13 @@ With Live on, a new tingle folds into its row, which moves to the top with its c
 With Live off the feed stays as the page loaded it, as the tiles and the chart do, and only the badge on the sidebar's tingles entry counts the new ones.
 
 Before any service has sent anything, the page shows the logo large, one sentence, and the content of the xref:ui.adoc#dialogs[How to send data] dialog inline: the `-javaagent` line, the `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_PROTOCOL` pair, and a `curl` for OTLP/JSON.
-Once a service is known, the page shows its five parts even when the window holds no request, as for a worker whose jobs are not entry spans: the tiles that need a request read `-`, the chart stays empty, the Response summary says so in words, and the findings, services and tingles are listed as usual.
+Once a service is known, the page shows its five parts even when the window holds no request, as for a worker whose jobs are not entry spans: the tiles that need a request read `-`, the chart stays empty, the Response summary says `No request in this window.`, and the findings, services and tingles are listed as usual.
 
 [#findings]
 == Findings
 
-`#/findings` is the ranked list of what is worth fixing in the window: `GET /api/findings?from&to&service&limit=100`, in the order the API ranks it.
-It shows people what xref:findings.adoc[findings] gives an agent.
+`#/findings` is the ranked list of the window's findings: `GET /api/findings?from&to&service&limit=100`, in the order the API ranks it.
+It shows in the browser the list the CLI's `findings` command prints (xref:findings.adoc[Findings]).
 When the answer's `total` is more than the rows, a line under the panel head says the limit cut the list and that the counts of the chips are over the rows shown, such as `100 of 154 findings; a service or a shorter range shows the rest. The counts are over these 100.`
 
 Chips above the table narrow the list by severity, state and kind.
@@ -182,7 +182,7 @@ A filter that hides every row leaves one row saying `No finding matches these fi
 == Compare
 
 `+#/compare?before=<selector>&after=<selector>&until=<selector>+` puts two windows side by side, `[before, after)` and `[after, until)`.
-It shows people what xref:marks-and-compare.adoc#compare[compare] gives an agent.
+It shows in the browser the comparison the CLI's `compare` command prints (xref:marks-and-compare.adoc#compare[Compare]).
 
 A bar above the content holds the *Before* and *After* selects, the *Until* select, and a *Compare* button.
 Before and After list the marks of `GET /api/marks` newest first as `name · time · service`, the automatic `start` marks among them.
@@ -193,10 +193,10 @@ When both are set, the page fetches `GET /api/compare?before&after&until&service
 When the URL leaves a window out, the page fills it from a default pair, the newer mark as After and the older as Before, and never replaces a window the URL names.
 The default pair is the two newest marks a person or an agent made, which are all the marks but the automatic `start` ones.
 Failing that, it is the two newest `start` marks of one service, its previous run and this one: the service of the top bar, or else the service of the newest mark that names one.
-Two `start` marks of different services are never a pair, because services that start together say nothing about a change.
+Two `start` marks of different services are never a pair, because the window between them is not one service's previous run.
 Failing that, the page says two marks are needed, adds that two can be chosen from the lists when they hold two, makes the xref:ui.adoc#top-bar[Mark] button's dialog reachable from there, and shows the CLI's `mark before` line in a copyable block, naming the jar and the `--url` as <<copy-as-markdown,Copy CLI line>> does.
 
-A pair of `start` marks compares that service's traffic alone, because its restart says nothing about the others'.
+A pair of `start` marks compares that service's traffic alone, because the other services did not restart at those marks.
 With no service in the top bar, the page asks with the service of the two marks, keeps it in the hash beside them as `scope=<service>`, and leaves the top bar as it is.
 A service in the top bar goes before `scope`, and a URL that names both windows and no `scope` compares what the top bar names, as does a pair chosen from the lists.
 
@@ -312,7 +312,7 @@ A window resize fits it again.
 The *Natural size* toggle in the panel's header draws the SVG at 100%, with a minimum width of `columns × 260` px, and the panel scrolls.
 The toggle is there only when the two sizes differ, so a map that fits at its natural size has none.
 The panel is as high as the viewport minus the top bar, and at least 420 px.
-When no call has been traced at all, the page shows the usual sentence and the snippet instead.
+When no call has been traced at all, the page shows `Nothing has been traced yet. Attach Spider Sense to an application, or point any OTLP/HTTP sender at this collector.` and the three snippets of the xref:ui.adoc#dialogs[How to send data] dialog instead.
 
 [#services]
 == Services
@@ -328,7 +328,7 @@ A row click opens the service.
 . A header with the name, the resource chips (`telemetry.sdk.language`, `process.runtime.name` and version, `host.name`, `process.pid`), a *JVM* button when the service reports JVM metrics, a *Traces* button that opens the Traces page filtered to the service, and on the right the compact Response summary: the five bars in 120×28, with the counts in the tooltip.
 . The stat tiles of the Overview: requests, Apdex, error rate, p50, p95, p99, and rps.
 . Three charts in a row, the RED charts: requests, latency at p50, p95 and p99, and error rate as a percentage.
-They share a cursor, so a moment reads across the three (xref:ui.adoc#time-series-charts[Time-series charts]).
+They share a cursor, so the values of one instant can be compared across the three (xref:ui.adoc#time-series-charts[Time-series charts]).
 The first carries the *Requests* | *Load* toggle of the Overview and defaults to Load.
 The choice is shared with the Overview through `chart=` in the hash query.
 . The *Endpoints* table: method chip, route, calls, rps, Apdex, avg, p50, p95, p99, max, errors, a status-code mini-bar (2xx green, 4xx `--warn`, 5xx `--err`), and total time.
@@ -353,7 +353,7 @@ The header also carries the *time breakdown*: `breakdown` from `+/api/endpoints/
 The bar is 120×5 px, like the status bar beside it.
 The four shares come in a fixed order with a fixed colour each: `db` in `--accent`, `http` in `--series-8` (teal), `internal` in `--warn`, and `self` in `--silk`.
 Each segment is sized by its share, and the bar's title gives every bucket with its share.
-The largest bucket is named in words under the caption, so the colour is not the only carrier.
+The largest bucket is named in words under the caption, so the bar can be read without telling its colours apart.
 Nothing is drawn when `breakdown` is `{}`.
 
 The same RED charts follow, with the same *Requests* | *Load* toggle.
@@ -399,7 +399,7 @@ Each end of the time span reads as a tooltip's time does (xref:ui.adoc#numbers-a
 `Esc` clears the selection.
 With Live on, points stream in from the right every 2 seconds, from a refetch of the last 10 seconds merged in, and the x-axis slides.
 The merge adds the points the chart does not show yet, matched on start, duration, service, endpoint and trace id, so each request of a trace that crosses services keeps its own point.
-The merged points are held to the 5,000 a full load asks for, the oldest going first, so a long Live session costs what a full load costs; when that cuts any, the "truncated" notice comes on.
+The merged points are held to the 5,000 a full load asks for, the oldest going first, so a long Live session holds no more points than a full load; when that cuts any, the "truncated" notice comes on.
 The y-axis maximum and the `▲ n above` note follow the merged points, and the "truncated" notice stays until a full load of the window is not cut.
 A change of service or range reloads the whole window and the trace list, Live or not, and nothing else does: the legend, Success and Failed, Log scale and the mode change the chart in place, and only Success and Failed ask the trace list again.
 The rectangle stays on the chart through every redraw, a toggle, a Live merge or a reload, until `Esc`, *Clear* or a reload whose window no longer holds it clears the selection.
@@ -427,8 +427,8 @@ The rows are newest first, with *Load more* under the table, which pages with th
 With Live on the newest page lands on top, and the rows *Load more* fetched stay under it until they leave the window; only a change of filter, service or range starts the list over from the newest page.
 Under *By request* a trace may start before the window and still be listed for a request that starts in it, so a row leaves only when its whole trace ended before the window.
 A trace the newest page lists again replaces its row, since a trace's spans come in several exports and its root, start, duration and span count change as they arrive.
-When no trace has been stored at all (`/api/status.counts.traces` is `0`) and no filter is set, the page shows the usual sentence and the snippet instead of the table.
-A filter or a window that matches nothing leaves the table, with one row that says so.
+When no trace has been stored at all (`/api/status.counts.traces` is `0`) and no filter is set, the page shows `No trace has arrived yet. Point an application at this collector and reload.` and the three snippets of the xref:ui.adoc#dialogs[How to send data] dialog instead of the table.
+A filter or a window that matches nothing leaves the table, with one row that says `No trace matches this window and filter.`
 
 [#trace-header]
 === The header
@@ -582,12 +582,12 @@ The Overview's one frame per finding stays text, because the whole row is alread
 [#stack-traces]
 === Stack traces
 
-The error page's sample stack trace is a `<pre>` that folds the framework frames out of the way.
+The error page's sample stack trace is a `<pre>` that folds runs of framework frames into one line each.
 A frame is the application's by the rules a finding's `code` follows (xref:findings.adoc#code[Code locations]).
 A frame that holds one of `generatedMarkers`, a generated class's, is never the application's.
 With `appPackages` set, any other frame is the application's when it starts with one of them.
 Otherwise it is the application's unless it starts, case-insensitively, with one of `frameworkPrefixes`.
-The page reads those rules from `/api/status.codeFrames` (xref:api.adoc#status[Status]) rather than keeping a list of its own, so it never disagrees with the server.
+The page reads those rules from `/api/status.codeFrames` (xref:api.adoc#status[Status]) rather than keeping a list of its own, so the page and the server count the same frames as the application's.
 
 Application frames are in `--text` and the others in `--text-muted`.
 The header is in `--err`, and the `Caused by:` lines in `--warn`.
@@ -609,7 +609,7 @@ The stack trace of a span event in the span drawer and that of a log record on t
 [#copy-as-markdown]
 === Copy as Markdown
 
-The expanded row of the Findings page, the error page and the query page carry two buttons, so what a person sees can be handed to an agent as the bytes the agent would have read itself.
+The expanded row of the Findings page, the error page and the query page carry two buttons, so a person can paste into an agent's prompt the text the agent's own `findings`, `errors` or `queries` command would print, or the command line that prints it.
 
 Copy as Markdown::
 Fetches the text rendering of that one finding or group over the page's window when pressed, and copies it (xref:cli.adoc#one-finding[One finding]).
@@ -653,8 +653,8 @@ image::jvm.jpg[JVM heap, non-heap, memory pools and garbage collection,800]
 
 A runtime header gives the JVM, the pid, the host and the CPU count.
 Under it is a two-column grid of uPlot charts: heap used and committed with the limit, non-heap used and committed, the memory pools with one line per pool, GC collections per bucket as bars with each collector's collection time as a dashed line in the colour of its bars on a right-hand `ms` axis, threads, CPU utilisation in percent with the system load, and loaded classes.
-Every chart of the grid runs over one axis, from the first GC bucket to the end of the window, so a GC spike reads against the heap above it (xref:ui.adoc#time-series-charts[Time-series charts]).
-The Heap memory chart scales to `committed` with a 15% margin, since the JVM's default limit is a quarter of the machine's memory and would flatten the rest.
+Every chart of the grid runs over one axis, from the first GC bucket to the end of the window, so a GC spike lines up with the heap chart above it (xref:ui.adoc#time-series-charts[Time-series charts]).
+The Heap memory chart scales to `committed` with a 15% margin, since the JVM's default limit is a quarter of the machine's memory, and a scale that reached it would flatten the used and committed lines.
 The legend gives the limit's value, as `limit 7,896 MiB`.
 Its dashed line is drawn only when it falls inside that scale, so a heap nearing its limit shows it.
 A service that two processes export at once, an application and its tests, is charted as the sum of the two, each process's collections counted on their own (xref:api.adoc#jvm[JVM]).

@@ -40,7 +40,7 @@ Follow https://spider-sense.benelog.net/agent-quickstart.html to set up Spider S
 [#install-the-skill]
 == Install the skill
 
-The skill is the agent's manual: the loop, the commands, and the rules that keep an answer honest, in the form an agent loads into its context (xref:agent-skill.adoc[The Agent Skill]).
+The skill is the agent's manual, in the form an agent loads into its context: the loop, the commands, and the rules for reporting a result, which are to quote only numbers the tool printed, to name the trace id, and to run `check` before calling a fix done (xref:agent-skill.adoc[The Agent Skill]).
 The Spider Sense jar carries the skill, so there is no repository to clone.
 
 === Claude Code
@@ -81,7 +81,7 @@ Cursor and GitHub Copilot read the project's `.claude/skills/`, so the `init` st
 == CLI or MCP
 
 The CLI and MCP answer with the same bytes, because both call the same handlers.
-What the host can reach decides the choice.
+The choice depends on whether the host can run a shell command.
 
 [cols="1,1,2",options="header"]
 |===
@@ -91,7 +91,7 @@ What the host can reach decides the choice.
 
 | An agent with a shell (Claude Code, Codex CLI, Gemini CLI, Aider, a script)
 | The CLI and the skill
-| No setup beyond `init`. It works with the application down, `check` is an exit code, output can be piped, and the tool costs no context.
+| No setup beyond `init`. It works with the application down, `check` is an exit code, output can be piped, and no tool schema is loaded into the context.
 
 | A host without a shell (Claude Desktop, an IDE chat panel)
 | MCP
@@ -99,7 +99,7 @@ What the host can reach decides the choice.
 
 | CI, a build gate
 | The CLI's `check`, or the Gradle plugin's `spiderSenseCheck` task
-| An exit code is what a build understands.
+| A build step passes or fails on its exit code, and `check` exits `0` on a pass and `1` on a fail.
 |===
 
 For MCP, `init --mcp` adds the stdio server to the project's `.mcp.json`.
@@ -108,7 +108,7 @@ The server's `status` tool confirms the application is collecting, as the CLI's 
 A host that reaches a running Spider Sense over HTTP is configured with `http://127.0.0.1:4000/mcp` (xref:mcp.adoc[MCP]).
 
 WARNING: Do not enable both the CLI and MCP in one host.
-Two tools that give the same answer make the model choose between them and cost the schema twice.
+Two tools that give the same answer make the model choose between them, and the MCP tool schemas take up context for answers the CLI already gives.
 
 [#start]
 == Start the application under the agent
@@ -128,7 +128,7 @@ xref:agent-loop.adoc[The Loop] lists every way to start the application under th
 [#what-it-diagnoses]
 == What it diagnoses
 
-`findings` is the primary answer: a ranked, bounded list of things worth fixing, each with the numbers that justify it, the trace ids that prove it, and the code location when one is known.
+`findings` is the command an agent reads first: a ranked list of findings, 20 unless `--limit` says otherwise and 100 at most, each with the numbers that justify it, the trace ids that prove it, and the code location when one is known.
 These are its kinds (xref:findings.adoc#kinds[Findings]).
 
 [cols="1,3",options="header"]
@@ -161,7 +161,7 @@ These are its kinds (xref:findings.adoc#kinds[Findings]).
 | A finding of any other kind that was resolved with `resolve` and has come back since.
 |===
 
-Around the findings, three more commands close the loop.
+Three more commands cover the rest of the loop.
 `trace <id>` opens one request as a tree, with the statement under a slow query and the stack under an error.
 `compare` puts the window before a mark beside the window after it, with a verdict per endpoint and query.
 `check` turns thresholds into pass or fail in its exit code.
@@ -170,7 +170,7 @@ Around the findings, three more commands close the loop.
 == What to ask
 
 The skill teaches the agent the loop, so your prompt names the goal and the agent runs the commands.
-The prompts below show the shapes that work.
+Each prompt below is an example, followed by the commands the agent runs for it.
 
 Find what is slow::
 "Start the app under Spider Sense, hit the order endpoints, and tell me the top finding with its trace."

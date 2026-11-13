@@ -71,9 +71,9 @@ Each part of the jar is compiled for the oldest Java it can run on, so one jar h
 * The launcher and the extension are compiled for Java 17, so forwarding instruments an application on Java 17 or later.
 * The nested server is compiled for Java 25, Spider Silk's floor, so the embedded UI, standalone and the CLI need Java 25.
 
-The gate exists because of when a JVM reads the class `-javaagent` names.
-It reads it before any code of the jar runs, and a class file it cannot read makes it abort with `processing of -javaagent failed`, before `main`, which no `try` of the launcher can catch.
-So the one class every JVM loads is one every JVM can read.
+The gate exists because a JVM reads the class `-javaagent` names before any code of the jar runs.
+A class file it cannot read makes it abort with `processing of -javaagent failed`, before `main`, which no `try` of the launcher can catch.
+`VersionGate` is therefore compiled for Java 8, so every JVM the OpenTelemetry agent supports can read it.
 `VersionGate` reads `java.specification.version` and hands over reflectively, to `SpiderSenseAgent` from Java 17 and to `SpiderSenseMain` from Java 25, so nothing in it names a class the JVM might not read.
 Below those versions it prints one line and returns, under `-javaagent`, or exits `2`, under `java -jar`.
 Anything the hand-over throws, a class the JVM still cannot read among it, is one line on stderr too.
@@ -101,7 +101,7 @@ When that cannot be read, the line names the service the launcher was told, or n
 The defaults of step 3 are:
 
 `otel.exporter.otlp.protocol=http/protobuf`::
-The protocol the embedded receiver speaks.
+The embedded receiver accepts OTLP over HTTP and has no gRPC endpoint.
 `otel.exporter.otlp.endpoint=http://127.0.0.1:<port>`::
 Or `spidersense.collector` when it is set.
 The launcher uses the literal address rather than `localhost`, which may resolve to `::1` while the UI binds `127.0.0.1`.
@@ -109,7 +109,7 @@ The launcher uses the literal address rather than `localhost`, which may resolve
 `spidersense.service` if given, else unset.
 Unset, the agent's detectors name the service, and the extension's <<service-name-default,service name default>> names it when they do not.
 `otel.bsp.schedule.delay=1000`, `otel.blrp.schedule.delay=1000`, `otel.metric.export.interval=5000`::
-A local tool should show a request within a second or two.
+Spans and log records are exported every second and metrics every five seconds, so a request is in the UI a second or two after it ends.
 The Map's 2.2 s wait for the other span of a call is two of those span delays and one flush of the writer (xref:pages.adoc#map[Map]).
 `otel.metrics.exporter=otlp`, `otel.logs.exporter=otlp`, `otel.traces.exporter=otlp`::
 Every signal goes to the collector.
@@ -124,7 +124,7 @@ This is already the agent's default, and the launcher sets it for clarity.
 `otel.javaagent.extensions=${java.io.tmpdir}/spider-sense-<user>/extension-<version>-<crc>.jar`::
 Appended to the user's own comma-separated list when one is set.
 It points at <<extension,the extension>>.
-When the launcher fails to extract the extension or to point at it, it prints a warning on stderr and nothing else, because a missing code location is not a reason to hold up the application.
+When the launcher fails to extract the extension or to point at it, it prints a warning on stderr and the application starts without the extension, so a slow query then has no code location.
 
 `VersionGate.main` hands over to `SpiderSenseMain.main` on Java 25 or later, and prints one line and exits `2` below it.
 `SpiderSenseMain.main`, the standalone entry point, does step 2 with `--mode=standalone`, prints its banner with the port `launch` bound, and returns.
@@ -137,7 +137,7 @@ It also sets the system property `spidersense.jar` to its own jar's absolute pat
 Even with the class-loader exclusion in place, the collector drops any `SERVER` span whose `server.port` attribute equals its own port and whose service is the one it is embedded in.
 This second guard ensures that a misconfiguration never shows the UI monitoring itself.
 A standalone server runs inside no application, so the guard drops nothing there, where a span served on its port can only be another application's.
-`CLIENT` spans are kept: an application that calls Spider Sense's port is doing something real, and that call belongs in its trace.
+`CLIENT` spans are kept, because a call the application makes to Spider Sense's port is one of its own outbound calls and is part of its trace.
 
 The UI server's Jetty thread pool is marked daemon in agent mode (`JettyServer.threadPool(...)` with `QueuedThreadPool.setDaemon(true)`) and with `shutdownHook(false)`, so a short-lived command-line application still exits when its `main` returns.
 The export the OpenTelemetry SDK sends from its own exit hook is stored before it is answered, so such an application keeps its spans (xref:storage.adoc#writer[How it is written]).
@@ -164,7 +164,7 @@ A web page cannot export to it, because the server answers no CORS preflight and
 A browser application's telemetry goes through an OpenTelemetry Collector, whose OTLP receiver answers the browser's CORS and exports to Spider Sense.
 It decodes with the `io.opentelemetry.proto:opentelemetry-proto` bindings, the same classes the OpenTelemetry Java SDK is generated from.
 The answer is an empty `Export*ServiceResponse` in the request's content type.
-There is no gRPC receiver, because gRPC needs Netty or Armeria in the jar for a benefit no local setup has.
+There is no gRPC receiver, because gRPC needs Netty or Armeria in the jar, and OTLP/HTTP carries the same `Export*ServiceRequest` messages, which every sender can export.
 Senders set `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`.
 . *Store*: an H2 file database under the user's home, `~/db/spider-sense/sense` with `AUTO_SERVER=TRUE`, shared by every Spider Sense process on the machine and kept after the monitored application stops, so the analysis screen is still there after a restart or a crash.
 Ingest goes through a write-behind queue and one writer thread, and every API answer is SQL over indexed columns.
@@ -200,20 +200,20 @@ Endpoint identity is the HTTP method plus `http.route` when a route exists, else
 An entry span is a span of kind `SERVER` or `CONSUMER`, or a root span (no parent) of kind `CLIENT` or `PRODUCER` that is not a database span, meaning it carries no `db.system` or `db.system.name`.
 
 A client root span is a request someone made, which is how the load generator's `java.net.http` traffic shows up.
-A root `INTERNAL` span and a root database span are work the application did to itself.
-A seeder's tens of thousands of `INSERT` statements, or a scheduler's tick, are not requests, and counting them would drown the endpoint list, the request totals, Apdex and `check`.
+A root `INTERNAL` span and a root database span are work the application started on its own, with no request behind it.
+A seeder's tens of thousands of `INSERT` statements, or a scheduler's tick, are not requests, and counted as requests they would outnumber the real ones in the endpoint list, the request totals, Apdex and `check`.
 Such spans are still stored, still have a `trace` row and still render in the trace tree.
 They are not endpoints, not requests, and never `slow request` tingles.
 
 A root `INTERNAL` span is a *job*: a scheduled method, an `@Async` call, a batch step.
 Jobs have their own finding, xref:findings.adoc#slow-job[`slow-job`], so a slow one is reported without ever being counted as a request.
 
-A health check polled every few seconds is the most frequent request of a typical Spring Boot application and the least interesting one.
-It is fast, it never fails, and it dilutes the request count, the Apdex, `check` and every `slow-endpoint` judgement.
+A health check polled every few seconds is the most frequent request of a typical Spring Boot application.
+It is fast and it never fails, so counted as a request it would raise the request count and the Apdex and lower the error rate and the Overview's p95, and `check --max-error-rate` and `--min-apdex` would judge those numbers.
 `spidersense.ignore.endpoints` takes an entry span out of all of that while still storing it, and xref:configuration.adoc#ignored-endpoints[Ignored endpoints] specifies the patterns and the matching.
 
 Query identity is the service, the database system, and the statement as the agent sanitised it.
-The agent replaces literals with `?` by default, which gives exactly the grouping Spider Sense needs.
+The agent replaces literals with `?` by default, so two executions that differ only in their literals are one query.
 At most 2,000 characters of a statement are shown.
 The store records nothing when it cuts, so a statement of 2,000 characters, or of 1,999 where a cut inside a surrogate pair ends, is shown as cut wherever it is shown, which may mark a whole one but never passes a cut one off as whole.
 
@@ -247,18 +247,18 @@ The cost is therefore one capture per repeated statement per trace.
 The server's `n-plus-one` rule prefers the span of the group that carries `code.stacktrace` for the finding's `code`.
 
 *At the start, not at the end.*
-Counting the repeats and capturing the fifth happen in `onStart` rather than in `onEnding`, and they have to.
+Counting the repeats and capturing the fifth happen in `onStart` rather than in `onEnding`.
 The stack at the end is the stack of whichever thread ends the span, and for an asynchronous client that is a `CompletableFuture` completion callback on a worker, every frame of which belongs to the JDK.
 The finding would then carry a code location made entirely of framework frames, which the server reduces to nothing.
 At the start the thread is still the one that made the call, so the stack is the call site.
 The span already carries what the instrumentation sets on the request, the statement or the URL, so the key is the one the end would have computed.
-The threshold cases stay in `onEnding`, because a duration is the one thing the start does not know.
+The threshold cases stay in `onEnding`, because the duration is known only at the end.
 A slow outbound call has both problems at once: it is known to be slow only at the end, and an asynchronous client ends it on the worker.
 `sendAsync(...).get()`, which is what `JdkClientHttpRequestFactory` does, is such a client: the caller waits on the future while a worker ends the span.
-So every outbound `CLIENT` span that is not a database span takes a `Throwable` in `onStart`, on the thread that makes the call, and `onEnding` lets it go.
+So every outbound `CLIENT` span that is not a database span takes a `Throwable` in `onStart`, on the thread that makes the call, and `onEnding` removes it, whether or not the call was slow.
 Its frames are turned into text only when the call has taken at least the threshold, and then they are what `code.stacktrace` carries, whichever thread ends the span.
 The cost is one `Throwable` per outbound call, which records the stack but formats no frame, against a call that takes milliseconds.
-A slow query keeps taking the ending thread's stack, because a JDBC statement ends on the thread that issued it and a `Throwable` per query would be paid on far more spans.
+A slow query keeps taking the ending thread's stack, because a JDBC statement ends on the thread that issued it, and a `Throwable` per query would be created on far more spans than one per outbound call.
 At most 1,000 calls in flight keep their frames, by the same rule as the traces below; a call whose frames were dropped falls back to the ending thread's stack.
 
 *Per trace, not per thread.*
@@ -267,9 +267,9 @@ A thread-local counter would be cheaper and need no lifecycle, and the counter u
 A thread-local counter is wrong for anything asynchronous, because a client that completes its exchange off the calling thread ends every span of a run on a different worker and each of them counts one repeat.
 Most HTTP clients work that way.
 Spring's `JdkClientHttpRequestFactory` over the JDK `HttpClient` calls `sendAsync` whether or not a timeout is set, and the reactive clients never touch the calling thread.
-A thread-local counter therefore gave an xref:findings.adoc#n-plus-one-http[`n-plus-one-http`] finding no code location at all in the common case, which is the whole of what the capture is for.
+A thread-local counter therefore gave an xref:findings.adoc#n-plus-one-http[`n-plus-one-http`] finding no code location at all in the common case, and the code location is the only thing the capture adds to the finding.
 
-The map is bounded twice, because a map keyed by trace id in a long-running process is a leak waiting to happen.
+The map is bounded twice, because a map keyed by trace id grows for as long as the process runs unless its entries are removed.
 A trace is forgotten when its last open *local root* ends, a span with no parent or with a parent in another process, because this process's work on the trace is then finished.
 The processor counts the open local roots of each trace, raising the count in `onStart` and lowering it in `onEnding`, and drops the trace's counts when it reaches zero.
 A trace can enter the same process twice at once: a loop that calls an endpoint of its own application, or sends a message the same JVM consumes, opens a second local root inside the first on every turn.
@@ -278,7 +278,7 @@ A span of that trace that starts later simply starts the count again, which is w
 Such a span is the late work of a request that has already answered, the statements of an `@Async` or after-commit listener, and its counts are kept so that work's repeats can still reach the fifth, but no local root holds them and no root's end forgets them.
 The map also holds at most 1,000 traces, because a trace whose local root never ends, which is a crash or a leak in the monitored application, would otherwise keep its counts for ever, and so would every trace with late work.
 Inserting past the cap drops other traces until the map is back within it, first the traces no open local root holds and only then any other, so the late work of finished requests never pushes out the counts of a request still running.
-Among each kind, which traces are dropped is not defined, and under that much load a missing code location is the least of the problems.
+Among each kind, which traces are dropped is not defined, and a dropped trace can lose only the code location of its repeated statements and calls.
 At most 256 distinct statements and calls are counted per trace, and beyond that the counter stops and nothing else changes.
 
 The third case is a slow outbound call.
@@ -294,7 +294,7 @@ The lines are formatted as `Throwable.printStackTrace` writes them: `\tat packag
 The server therefore reduces them to application frames with exactly the code it already uses for `exception.stacktrace` (xref:findings.adoc#code[Code frames]).
 The leading frames of `Thread.getStackTrace`, of the processor itself and of `io.opentelemetry.`, which is the SDK's own `start()` or `end()` path, are dropped, and the trace is cut at 64 frames.
 `isStartRequired()` and `isOnEndingRequired()` are true and `isEndRequired()` is false, because by `onEnd` the span is immutable and nothing can be set on it.
-Anything thrown inside either callback is swallowed, since a missing code location is never worth a broken span.
+Anything thrown inside either callback is caught and dropped, so a failed capture leaves the span without `code.stacktrace` and never reaches the application.
 
 [#index-catalog]
 === The index catalog
@@ -307,7 +307,7 @@ Its advice sits on the `execute`, `executeQuery`, `executeUpdate` and `executeLa
 The advice measures the call and, when it threw nothing, hands the statement to `IndexCatalog`.
 `IndexCatalog` reads a table's catalog on the first statement of the process that names it, however fast, and again on the first one after DDL that names it.
 A catalog read only for a slow statement would outlive the index that made the statement fast: the developer adds the index the block asked for and restarts, the statement is never slow again, and the old row would keep calling the column unindexed for the whole retention.
-The DDL it reads is `create [unique] index … on t`, `create table t`, `alter table t`, `drop table t` and MySQL's `drop index … on t`; a `drop index` or an `alter index` that names no table makes every table's catalog worth reading again, and a temporary table's DDL is not read.
+The DDL it reads is `create [unique] index … on t`, `create table t`, `alter table t`, `drop table t` and MySQL's `drop index … on t`; a `drop index` or an `alter index` that names no table makes every table's catalog be read again on the next statement that names the table, and a temporary table's DDL is not read.
 A statement is remembered by its text and its connection's JDBC URL, because one text may run on two databases, a replica or one database per tenant, and each has tables of its own.
 A statement it has already read on that database since the last such DDL costs two map lookups and the accessors for its connection, which ask the database nothing.
 The URL is asked for once per connection and kept by the driver's connection, not the pool's wrapper, because a pool makes a new wrapper at every borrow.
@@ -324,7 +324,7 @@ A statement with neither is left alone.
 The lookup runs once per table per process and per DDL that names it, keyed by the connection's JDBC URL and the table name, and stops after 200 tables.
 It runs on the thread that ran the statement and on the connection it ran on.
 It reads nothing on a connection to H2's own `management_db_<port>`, which H2 reports as `MANAGEMENT_DB_<port>`, because nobody opened that database and its `SESSIONS` table is no application's (xref:api.adoc#status-and-ingest[Status and ingest]).
-It asks the standard `DatabaseMetaData` whether the table exists (`getTables`, so a name the scanner misread is silently nothing, and so is a view, whose indexes are its base table's) and for its indexes (`getIndexInfo(catalog, schema, table, false, true)`, the statistic rows dropped, the columns in ordinal order).
+It asks the standard `DatabaseMetaData` whether the table exists (`getTables`, so a name the scanner misread emits no record, and neither does a view, whose indexes are its base table's) and for its indexes (`getIndexInfo(catalog, schema, table, false, true)`, the statistic rows dropped, the columns in ordinal order).
 A name the statement does not qualify is looked up in the connection's current schema (`Connection.getSchema()`), because that is the table the database resolved it to: H2 also has an `INFORMATION_SCHEMA.USERS` beside the application's `users`, and PostgreSQL may hold an `audit.orders` beside `public.orders`.
 Only when the current schema has no such table, as for a later schema of PostgreSQL's `search_path`, or when the driver reports no current schema, as MySQL's does, is every schema asked, less `INFORMATION_SCHEMA`, `information_schema` and `pg_catalog`, and a name found in several of them is emitted once per schema.
 It then emits one log record through the agent's own logger provider (`GlobalOpenTelemetry.get().getLogsBridge()`, scope `spider-sense`) with the body `index catalog of <table>`.
@@ -332,10 +332,10 @@ The record's attributes are `spidersense.schema.table` (the name as the database
 The server stores that record as a catalog row and never as a log line (xref:storage.adoc#schema[the `db_table` table]).
 An unquoted table name is folded the way the database stores identifiers (`storesUpperCaseIdentifiers`, `storesLowerCaseIdentifiers`) before it is looked up, and a quoted one is kept as written.
 H2 folds to upper case and PostgreSQL to lower case.
-MySQL on Linux (`lower_case_table_names=0`) folds to neither, so there the name is looked up as the statement wrote it, which is the only spelling the table answers to.
+MySQL on Linux (`lower_case_table_names=0`) folds to neither, so there the name is looked up as the statement wrote it, because table names are case-sensitive under that setting.
 `DatabaseCatalogIT` runs the lookup against PostgreSQL and MySQL in containers.
 
-The lookup stays on the request thread and on the borrowed connection by design.
+The lookup runs on the request thread and on the borrowed connection, for two reasons.
 A second connection borrowed from the pool for the lookup would itself be the pool exhaustion that a xref:findings.adoc#pool-exhausted[`pool-exhausted`] finding diagnoses.
 The connection the statement used cannot be handed to another thread, because the application returns it to the pool the moment the statement is done.
 The cost is the driver's catalog query, once per table, on the first request that touches it.
@@ -348,7 +348,7 @@ A sampler it wraps around the configured one (`addSamplerCustomizer`) drops ever
 The trace therefore shows the application's statements and none of the lookup's.
 `DatabaseCatalogIT` checks the result on both databases: the request's trace holds the one slow statement, and no span anywhere reads the catalog.
 A thread already inside a lookup does nothing, because a driver's catalog queries pass through the same advice.
-Every exception is swallowed: a missing catalog is never worth a slow or a broken statement.
+Every exception is caught and dropped, so a failed lookup leaves the finding without its schema block and never reaches the application's statement.
 
 The instrumentation module is compiled `compileOnly` against `io.opentelemetry.javaagent:opentelemetry-javaagent-extension-api` and `io.opentelemetry.instrumentation:opentelemetry-instrumentation-api` at the packaged agent's version (`otelAgentVersion`), beside the SDK artifacts of <<extension-build,How the extension is built>>, and still ships nothing.
 The agent's ByteBuddy and its shaded API are what the advice and the helper run on.
@@ -416,10 +416,10 @@ It holds the tables of xref:storage.adoc#schema[Storage] as they are (`service`,
 The page reads that database through DoltHub's SQL API as it is opened (xref:ui.adoc[The UI]).
 The aggregations come from `answer`.
 The lists that are the rows of one table are queried from the tables: the traces with the API's filters, one trace with its spans and logs, the logs, the marks and the acknowledgements.
-Every trace of the recording therefore opens, and a filter is applied rather than substituted.
+Every trace of the recording therefore opens, and a filter on one of those lists runs as a query over the rows instead of returning a captured answer.
 
 The answers exist because the aggregations are the server's `Queries` and `Findings`, which the browser cannot run over Dolt.
-Dolt's SQL has no `PERCENTILE_DISC`, and a second implementation of the aggregations would drift.
+Dolt's SQL has no `PERCENTILE_DISC`, and a second implementation of the aggregations in the page's JavaScript would have to change with every change to `Queries` and `Findings`.
 The answers are computed once, when the recording is made, by the same jar that serves the UI.
 
 `scripts/demo-site.sh record` runs `demo-shared.sh` for `MINUTES` (5), and marks `before` and `after` a third and two thirds of the way through, so the compare page has two windows.
@@ -480,9 +480,9 @@ Its `kind` is `user`, `text`, `thinking`, `tool`, `plan` or `end`, and it carrie
 An import replaces a table, so the push keeps the rows of every session it was not given.
 
 The page lives in `scripts/agent-demo/`, which `assemble` copies to `build/site/agent-demo` with the session and the database set on `<html>`.
-It reads the two tables through the same SQL API and draws the session in a terminal after the agent's own.
+It reads the two tables through the same SQL API and draws the session as a terminal styled like the agent's own.
 A Claude Code session shows `⏺ Bash(…)` with `⎿` under it, and a Codex session shows `• Ran …`, `• Explored` for its reads and searches, and `─ Worked for …`.
-The replay is a function of the play time, so it seeks.
+The page computes what is on screen from the play time alone, so the viewer can seek to any point.
 A pause between two events is capped at 1.6 seconds and an answer is revealed at a readable rate, while the spinner's clock shows the recorded time.
 The agent's two-minute wait therefore passes in two seconds and still says two minutes.
 Long outputs show their first four lines and expand on a click.
@@ -493,26 +493,26 @@ Long outputs show their first four lines and expand on a click.
 *An OpenTelemetry agent extension instead of our own premain.*
 The extension mechanism (`extensions/` inside the agent jar, `AgentListener`) would also work, and `ExtensionClassLoader` is already exclusion-listed.
 It was rejected because the UI would then depend on the agent's SPI and lifecycle, and the standalone mode would still need a launcher of its own.
-A premain that wraps the agent's premain keeps the server a plain program that the agent happens to be pointed at over a standard protocol.
+A premain that wraps the agent's premain keeps the server a separate program that receives the agent's export over OTLP/HTTP, as it does in standalone mode.
 
 *One small extension beside the premain is worth it, though.*
 The stock agent records where an exception was thrown and nothing at all about where a query was issued from, so `slow-query` and `n-plus-one` findings named a statement and left the reader to grep for it.
-A stack capture on the thread that is ending the span, taken only for database spans already over `slow.query.ms` and for the fifth repeat of a statement within a trace, costs nothing measurable.
-The slow spans are by definition slow, a few microseconds against a hundred milliseconds, and the repeat capture happens once per repeated statement per trace.
-It turns those findings into a line to open.
-That is <<extension,the extension>>: it sets one attribute, and the server and the standalone mode stay unaware of it.
+A stack capture is taken only for database spans already over `slow.query.ms`, on the thread that is ending the span, and for the fifth repeat of a statement within a trace.
+A capture takes a few microseconds, against the hundred milliseconds or more a slow span has already taken, and the repeat capture happens once per repeated statement per trace.
+With it, those findings name the file and line that issued the statement.
+That is <<extension,the extension>>: it sets one span attribute, `code.stacktrace`, which the server reads when a span carries it and does without when none does, in agent mode and standalone alike.
 
 The index catalog is the second thing the extension does, and the first that needs bytecode advice rather than a span processor, because only the application's own `Connection` can answer which indexes a table has.
-It is still confined to the extension, arrives as ordinary OTLP, and the server stays a consumer of what the agent exports.
+The advice is still confined to the extension, the catalog arrives as an OTLP log record, and the server only reads what the agent exports.
 
 *In-process export, with a custom `SpanExporter` handing spans straight to the store.*
 It is faster, but it ties the store to the agent's shaded SDK classes and makes the standalone and embedded paths diverge.
-Loopback OTLP costs nothing measurable and exercises the same code path the standalone mode uses.
+Loopback OTLP is one HTTP request to `127.0.0.1` per export batch, and it goes through the same receiver the standalone mode uses.
 
 *In-memory only storage.*
 The first design kept everything in bounded ring buffers and aggregated on demand, which is the simplest option and free of any database inside the application's JVM.
-It was rejected because the analysis screen has to survive the monitored application going down, and because two embedded instances on one machine should show one picture.
-H2 with `AUTO_SERVER` gives both, and the class-loader exclusion keeps the OpenTelemetry agent away from its JDBC.
+It was rejected because the analysis screen has to survive the monitored application going down, and because two embedded instances on one machine should show the same data.
+H2 with `AUTO_SERVER` gives both, and the class-loader exclusion keeps the OpenTelemetry agent from instrumenting its JDBC calls.
 
 *A frontend build (React, Vue, TypeScript).*
 SigNoz and OpenObserve are built that way.
@@ -521,7 +521,7 @@ The UI is plain ES modules, one CSS file, and uPlot for charts, served by Spider
 A template engine was not used either: the UI is one page whose data all comes from the JSON API, and Spider Silk's JSON and SSE support is the part of the framework this application exercises.
 
 *A gRPC receiver.*
-gRPC needs Netty or Armeria in the jar for a benefit no local setup has, as <<the-server,The server>> says.
+gRPC needs Netty or Armeria in the jar, and OTLP/HTTP carries the same `Export*ServiceRequest` messages, as <<the-server,The server>> says.
 
 *Profiling, Glowroot-style stack sampling.*
 It is not part of OpenTelemetry's stable signals in Java, and it is deferred until the profiling signal lands in the agent.

@@ -98,13 +98,13 @@ It names the mode, the port, the database file, the thresholds in force, the ser
 | xref:modes.adoc#standalone[Standalone mode], for anything that already speaks OTLP/HTTP, including a Java application under the stock OpenTelemetry Java agent
 |===
 
-`bootRun` and `spring-boot:run` fork the JVM themselves, so the agent has to be handed to the build tool rather than typed on your own command line.
-The Gradle plugin and the Maven parameters exist to hand it over.
+`bootRun` and `spring-boot:run` fork the JVM themselves, so a `-javaagent` typed on the `./gradlew` or `mvn` command line does not reach the application.
+The Gradle plugin adds it to the arguments of the forked JVM, and the Spring Boot Maven plugin's `agents` parameter does the same.
 
 [#java-versions]
 == Java versions
 
-The collector, the UI and the command line run on Java 25 or later, which is Spider Silk's floor.
+The collector, the UI and the command line run on Java 25 or later, which is the oldest Java Spider Silk runs on.
 The application they measure runs on Java 17 or later, and what `-javaagent:spider-sense.jar` does depends on its Java:
 
 [cols="1,3",options="header"]

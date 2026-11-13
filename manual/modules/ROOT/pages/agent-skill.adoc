@@ -5,18 +5,18 @@ The repository carries two agent skills under `skills/`, each a `SKILL.md` an ag
 They have the same form as Spider Silk's skill, and <<init,`init`>> installs a copy of every one of them into a project's `.claude/skills/`.
 
 `skills/spider-sense/` teaches the loop itself rather than the commands alone: start the application under the agent, mark a moment, exercise it, read the findings, fix, compare, check (xref:agent-loop.adoc#the-loop[The Loop]).
-An agent that has only the CLI's `help` knows every option and none of the method.
+The CLI's `help` lists every command and option, but not the order to run them in or how to read a finding.
 
 `skills/spider-sense-sql-tuning/` teaches query tuning: the index to add, the rewrite, the fetch join, the batch, each verified with `compare` and `check`.
 An agent reads it when a finding names a statement rather than a request.
 It reads the finding's xref:findings.adoc#schema[schema block] for the indexes a table already has and the predicate columns none of them leads with, and designs the index from that rather than asking the database.
 
-Both are distilled from this manual, and the manual stays the source of truth.
+Every statement in both comes from this manual, and where a skill and the manual differ the manual is right.
 
 [#contents]
 == What is in it
 
-`skills/spider-sense/SKILL.md` carries what every task needs: what Spider Sense gives an agent that a dashboard does not, the loop as a script of commands, how to start each kind of application under the agent, how to read a finding, and the rules that keep an answer honest.
+`skills/spider-sense/SKILL.md` carries what every task needs: what the CLI gives an agent that a dashboard does not (findings, marks, compare, check, and answers with the application down), the loop as a script of commands, how to start each kind of application under the agent, how to read a finding, and the rules for reporting a result (quote only numbers the tool printed, name the trace id, run `check` before calling a fix done).
 The loop is the six steps of xref:agent-loop.adoc#the-loop[The Loop]: start under the agent and confirm with `status`, `mark before` and exercise, read the top finding with its suspect-change lines first, fix and restart, `mark after` with `compare` and `check`, and `resolve` once `check` passes.
 Four reference files carry the rest, and an agent reads only the one its task touches.
 
@@ -35,12 +35,12 @@ Four reference files carry the rest, and an agent reads only the one its task to
 | starting each kind of application under the agent (Gradle `run`, Spring Boot `bootRun`, a plain `java -jar`, a test task), ports, forwarding, troubleshooting
 
 | `references/sql.md`
-| the schema in the columns that matter, and read-only SQL over it
+| the tables and columns a query normally needs, and read-only SQL over them
 |===
 
-`SKILL.md` states five rules that a manual cannot enforce on its own.
+`SKILL.md` states the rules the agent follows, and these five are among them.
 Prefer the text output over `--json`, because it is smaller and it is the same data.
-Keep the window small, because the default `--since=15m` drags in whatever ran before.
+Keep the window small, because the default `--since=15m` also covers whatever ran in those 15 minutes before the run being measured.
 Never quote a number the tool did not print.
 Quote the trace id as evidence, because a claim about an endpoint that names no trace cannot be checked.
 Run `check` before calling a fix done, and say which rules it passed with which limits.
@@ -114,7 +114,7 @@ A word of a command is in single quotes, with each `'` of the path written `'\''
 Inside `JAVA_TOOL_OPTIONS`, whose own quotes the JVM reads, the path is in single quotes, or in double quotes when it holds a `'`, and a path that holds both has each `'` as `"'"` between single-quoted runs, which the JVM joins: `JAVA_TOOL_OPTIONS="-javaagent:'/opt/my tools/spider-sense.jar'" <command>`.
 There a `$`, a backtick and a `"` get a `\`, because the shell still reads them inside the variable's double quotes.
 The sentence that names where the jar is keeps it unquoted.
-The block is generated from one place in the code.
+One method, `Init.block`, generates the block, and a test compares its output with the block printed above.
 Without `--url` the block names no port of the project, only the Spider Sense UI's own default, `http://127.0.0.1:4000`.
 The `--since=15m` line stands beside `--since=start` because `start` is a mark Spider Sense records when an application first reports (xref:marks-and-compare.adoc#start-marks[Automatic start marks]), so before that `--since=start` names no mark.
 
@@ -134,7 +134,7 @@ The build files in `--dir` and the options `--gradle` and `--url` change a few l
 The `JAVA_TOOL_OPTIONS` sentence ends at `attaches it.`, with nothing about `./gradlew` (xref:maven.adoc[Maven]).
 
 | Both, or neither
-| Both sentences, the Gradle one first, because a directory that does not say is not guessed at.
+| Both sentences, the Gradle one first, because `init` does not guess the build tool of a directory that has both kinds of build file or neither.
 
 | `--gradle`
 | The build-tool sentences become "This project applies the `net.benelog.spidersense` Gradle plugin, so `./gradlew bootRun` (or `run`) starts it under Spider Sense: the plugin puts the agent on the application's JVM and not on the Gradle daemon."
@@ -181,7 +181,7 @@ It overwrites the files it owns and leaves anything else in those directories al
 A skill whose directory, or a directory or file in it, is a symbolic link is left as it is, link and target, because a skill kept elsewhere and linked into the project is not `init`'s to write: its skill line becomes `left /home/me/project/.claude/skills/spider-sense, which is a link`.
 
 It is a copy rather than a pointer, because the jar is the distributable and the repository it was built from may not be on the machine at all.
-The files travel inside the jar, so no checkout is needed.
+The files are packaged inside the jar, so no checkout is needed.
 The server module's build packages the repository's whole `skills/` directory into its resources under `spider-sense/skills/`, together with a generated `spider-sense/skills/index.txt` that lists the paths relative to `skills/` (`spider-sense/SKILL.md`, `spider-sense/references/cli.md`, `spider-sense-sql-tuning/SKILL.md`, and so on), because a class loader cannot list a directory.
 A new skill is therefore a new directory under `skills/` and nothing else.
 The repository's `skills/` stays the single source, and nothing is duplicated under `src/main/resources`.
@@ -284,7 +284,7 @@ Copilot also reads the project's `.claude/skills/`.
 == The manual is the source of truth
 
 Nothing in the skills is new information.
-Every statement in them is this manual, compressed for an agent's context window instead of a reader's screen.
-A question a skill cannot settle is answered here, and a release that changes a command or a finding changes the skills alongside it.
+Every statement in them comes from this manual, shortened so that a skill fits in an agent's context window.
+What a skill leaves out is in this manual, and a release that changes a command or a finding changes the skills in the same release.
 
-A host without a shell is taught the same loop through the MCP server's `instructions` field rather than through the skill, so neither host is taught something the other is not (xref:mcp.adoc[MCP]).
+A host without a shell is taught the same loop through the MCP server's `instructions` field rather than through the skill, so a host on MCP gets the same steps as a host on the CLI (xref:mcp.adoc[MCP]).

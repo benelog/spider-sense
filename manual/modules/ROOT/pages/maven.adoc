@@ -92,7 +92,7 @@ The agent goes into the build's own `argLine` through a property, `spider-sense.
 `mvn test -Psense` then runs the tests under Spider Sense, and `mvn test` runs them plain.
 A Surefire `<argLine>` in the profile instead would replace the build's own rather than add to it, because Maven takes a plain-text element of a plugin's configuration from the profile and drops the build's, so the tests would lose their other JVM options (`--add-opens`, a heap size, Mockito's agent) under `-Psense` only.
 Forward to a standalone Spider Sense rather than embedding one.
-A test JVM is short-lived and may be forked more than once, and several embedded servers would fight over one port.
+A test JVM is short-lived and may be forked more than once, and only one of several embedded servers can bind the port.
 
 [source,xml]
 ----

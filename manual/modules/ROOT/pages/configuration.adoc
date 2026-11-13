@@ -7,7 +7,7 @@ The standalone jar also takes it as a `--key=value` argument.
 The sources in order of precedence, highest first, are the `--key=value` argument, the `-Dspidersense.key` system property, the environment variable of the same name, the properties file, and the default.
 The environment variable of a key is its name in upper case with every `.` and `-` made `_`, so `spidersense.slow.query.ms` is `SPIDERSENSE_SLOW_QUERY_MS`.
 An environment variable that is set but empty counts as unset, so it hides neither the properties file nor the default.
-An empty system property, such as the `-Dspidersense.port=` an unset shell variable leaves behind, counts as unset the same way, except for `spidersense.ignore.endpoints` and `spidersense.source.dirs`, where an empty value means something of its own.
+An empty system property, such as the `-Dspidersense.port=` an unset shell variable leaves behind, counts as unset the same way, except for `spidersense.ignore.endpoints`, where an empty value ignores nothing, and `spidersense.source.dirs`, where it names no source root.
 So does an empty `--key=` argument of the standalone jar, with the same two exceptions.
 `--host=$SPIDERSENSE_HOST` with the variable unset binds the default address, and never reads as a wildcard bind that accepts any host name.
 `--db=$SPIDERSENSE_DB_PATH` with the variable unset opens the database the property, the variable or the properties file names, and the banner names that file.
@@ -128,7 +128,7 @@ The file is read as UTF-8, and a byte-order mark at its start, which Notepad and
 
 The launcher reads the file first, in `premain`, in the standalone `main`, and before it runs a CLI command.
 It applies every `spidersense.*` key of the file as the system property of the same name, unless that property or its environment variable is already set.
-From then on the launcher, the server, the extension and the CLI read the system properties exactly as they do for `-D`, so the file adds no second reader anywhere.
+From then on the launcher, the server, the extension and the CLI read the system properties exactly as they do for `-D`, so the launcher is the only code that parses the file.
 A key given as a system property, or as an environment variable of the same name, therefore wins over the file.
 A value is trimmed, and an empty value counts: `spidersense.ignore.endpoints=` ignores nothing, as it does on the command line.
 Keys without the `spidersense.` prefix are left alone, so the same file can be handed to the OpenTelemetry agent with `-Dotel.javaagent.configuration-file=spider-sense.properties` and then carry `otel.*` keys as well.
@@ -188,12 +188,12 @@ Spider Sense reads that file as the agent does: a leading `~` in its path stands
 
 | `otel.bsp.schedule.delay`, `otel.blrp.schedule.delay`
 | `1000`
-| A local tool should show a request within a second or two.
+| A span or a log record is exported at most a second after it ends, so a request appears in the UI within a second or two.
 The xref:pages.adoc#map[Map] waits for the other span of a call for a time reckoned from this delay, so a longer one can show a traced call as a host for a moment.
 
 | `otel.metric.export.interval`
 | `5000`
-| The same reason, for metrics.
+| A metric is exported every five seconds, so the charts of the JVM and Metrics pages lag by about that much.
 
 | `otel.metrics.exporter`, `otel.logs.exporter`, `otel.traces.exporter`
 | `otlp`, or `none` when the embedded UI did not start and no Spider Sense answers at the port
@@ -250,8 +250,8 @@ Neither is what it ran: its own failure, and every failure of a trace it is the 
 Its `ERROR` log records, and those of a trace it is the root of, make no `log-error` finding and count to no `--max-log-errors`, although the logs page still lists them.
 An ignored span inside another request's trace, a health check that request called, leaves out only its own failure and the log records written on it; what ran under it belongs to the request that made the call.
 
-A health check polled every few seconds is the most frequent request of a typical Spring Boot application and the least interesting one.
-It is fast, it never fails, and it dilutes the request count, the Apdex, `check` and every `slow-endpoint` judgement.
+A health check polled every few seconds is the most frequent request of a typical Spring Boot application.
+It is fast and it never fails, so counted as a request it would raise the request count and the Apdex and lower the error rate and the Overview's p95, and `check --max-error-rate` and `--min-apdex` would judge those numbers.
 The default is `/actuator/**,/health,/healthz,/livez,/readyz`, and an empty value ignores nothing:
 
 [source,bash]
@@ -272,7 +272,7 @@ The match is case-sensitive and covers the whole name.
 [#source-dirs]
 == Source roots
 
-Spider Sense runs where the source is, so it can show the lines a code frame points at.
+Spider Sense runs on the machine that holds the source tree, so it reads the file a code frame names and shows the lines the frame points at.
 A frame `orders.OrderService.load(OrderService.java:41)` resolves to the first `<root>/orders/OrderService.java` that exists under the roots of `spidersense.source.dirs`.
 
 The default covers a single-module build and a multi-module one: `src/main/java` and `src/main/kotlin` of the working directory, then the same two under each of its immediate subdirectories.

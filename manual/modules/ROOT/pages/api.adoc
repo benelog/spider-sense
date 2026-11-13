@@ -55,7 +55,7 @@ The request `Content-Type` is `application/x-protobuf` or `application/json`, an
 The answer is `200` with an empty `Export{Trace,Metrics,Logs}ServiceResponse` in the request's content type.
 An undecodable body is `400`, another content type is `415`, and a body of more than 64 MB, counted after gunzip, is `413`.
 The receiver reads the body into the heap of the process it runs in, which in agent mode is the monitored application's.
-Everything decodable is stored, except the spans the ingest cap drops (xref:storage.adoc#ingest-cap[The ingest cap]) and the two kinds of span <<status-and-ingest,Status and ingest>> names, which are no application's work.
+Everything decodable is stored, except the spans the ingest cap drops (xref:storage.adoc#ingest-cap[The ingest cap]) and the two kinds of span <<status-and-ingest,Status and ingest>> names: the `SERVER` spans of requests to the embedded server's own port, and the spans of H2's internal `management_db_` database.
 A trace export that loses spans to the cap is answered with a partial success, as OTLP asks of a request accepted in part: `partial_success.rejected_spans` counts the dropped spans, and `error_message` names `spidersense.ingest.max-spans-per-second`.
 An exporter does not send rejected spans again.
 A span received again, as an exporter sends an export whose answer it did not get, is stored once (xref:storage.adoc#writer[How it is written]).
@@ -103,7 +103,7 @@ It is always `null` in standalone mode, which runs inside no application, even w
 `codeFrames` carries the rules that make a frame the application's (xref:findings.adoc#code[Code locations]): `appPackages` is `spidersense.app.packages` as prefixes ending in a dot, empty when unset, `frameworkPrefixes` the prefixes that count as framework when it is unset, and `generatedMarkers` what a generated class's frame holds, which is never the application's either way.
 The error page folds its stack trace by them (xref:pages.adoc#stack-traces[Stack traces]).
 `services` names the services the store has seen, the most recently seen first and then by name, at most 20 of them; `counts.services` is how many there are in all.
-They are what tells a reader that the application just started is the one sending.
+A reader confirms that the application just started is sending by finding its name in `services`.
 `jar` is the absolute path of the distributable jar the server was started from, which the launcher passes to the server.
 It is `null` when it is not known, as when the server runs from exploded classes.
 The UI's *Copy CLI line* names it (xref:pages.adoc#copy-as-markdown[Copy as Markdown]).
@@ -423,7 +423,7 @@ The answer is one point per entry span in the window, newest first, cut at `limi
 ----
 
 A point is `[start, durationMs, service, endpointName, traceId, flags]` with `flags` a bit set: `1` = error, `2` = slow, `4` = contains a slow query.
-The points are arrays rather than objects because 5,000 points must stay small on the wire.
+The points are arrays rather than objects so that an answer of 5,000 points does not repeat six field names in each.
 
 [#queries]
 == Queries
@@ -489,7 +489,7 @@ With `format=text` it answers the group as the `queries` rendering prints it (xr
 ----
 
 `target` is the outbound HTTP call the group's occurrences mostly are, the call an `error` finding's title names (xref:findings.adoc#error[error]), and `null` for any other group.
-A failed call with no exception has a status for its `type` and an empty `message`, so `target` is what says what failed.
+A failed call with no exception has a status for its `type` and an empty `message`, so `target` is the one field that names the call that failed.
 
 `series` is the group's occurrences per time bucket over the window, oldest first, which the Errors page draws as a sparkline.
 The buckets are the window's (`window.bucketMs`, the Overview's), merged `⌈n / 30⌉` at a time from the oldest, so there are at most 30 points and they sum to `count`.
@@ -821,7 +821,7 @@ This section records the decisions the server made where the contract left room,
 
 An entry span's endpoint name is `METHOD route` when `http.route` is present *and is not a servlet-mapping wildcard* (`/`, `/*`, or anything ending in `/*`).
 Otherwise it is the span name.
-A wildcard mapping says "everything", so honouring it would collapse every endpoint of a Spring Boot application into `GET /*`.
+A wildcard mapping matches every path, so using it as the route would name every endpoint of a Spring Boot application `GET /*`.
 OpenTelemetry already names a server span `METHOD route` or just `METHOD`.
 An endpoint's `route` follows the same rule: its `http.route` when that is a real route, and otherwise the path of its name, so `+GET /books/{id}+` gives `+/books/{id}+`.
 It is `null` when the name is not a path.
@@ -839,7 +839,7 @@ A query issued by the second service of a two-service trace is therefore attribu
 A span whose chain reaches no entry span but ends at a root span, as every span of a job's trace does, is attributed to that root span's name, which for a job is the job (xref:design.adoc#endpoint-identity[Endpoint identity]).
 It is a label only: a job is still no endpoint, counts no request, and no id hashes the label.
 A span whose chain leaves the window is reported as `(no endpoint)`.
-So is a span whose chain runs into a parent cycle before it reaches an entry span: the walk stops when it comes round the cycle, so a malformed trace costs the walk its own cycle and nothing more.
+So is a span whose chain runs into a parent cycle before it reaches an entry span: the walk stops when it comes round the cycle, so a malformed trace adds at most one pass round its cycle to the walk.
 `endpointId` is that entry span's endpoint, the id `+GET /api/endpoints/{endpointId}+` answers, so the UI links the row to the endpoint's page.
 It is `null` for `(no endpoint)`, for a job named by its root span, and for an entry span that has no endpoint name, which the list names by its span name.
 Both lists are sorted by count descending, then by name, so the endpoint an `error` finding's title names is the same on every call over the same window.
@@ -881,7 +881,7 @@ Search an error's endpoint or type instead, or use `/api/errors`.
 The metadata of a metric is each service's own, so every series of `/api/metrics/series` is read by the type and temporality of the service that exported it.
 A catalog entry for a name several services export takes its `type`, `unit` and `description` from the first of its `services`.
 `step` on `/api/metrics/series` is accepted and ignored.
-The exporter's interval already sets the resolution, and resampling a second time blurs the spike the chart is being read for.
+A series holds one point per export, 5 seconds apart under the launcher's default `otel.metric.export.interval`, and combining them into longer steps would hide a spike that lasts one export.
 `rate=true` changes `v` only for a monotonic sum, and leaves other types unaffected.
 An exponential histogram is stored as a histogram with count, sum, min and max only, so its `p95` is `null`.
 A histogram point whose sender did not report its max, which OTLP leaves optional, has a `max` of `null` rather than `0`.
@@ -907,7 +907,7 @@ The in-memory database is the fallback, and the one the tests use.
 `counts.spans` counts stored spans, so spans dropped by the self-monitoring rule are not in it.
 That rule drops only the `SERVER` spans on the server's own port of the service it is embedded in, `embeddedService`.
 A standalone server is embedded in nothing, so it drops none, and an application on another host or in a container that serves on the same port keeps its requests.
-A `CLIENT` span calling that port is an application genuinely talking to Spider Sense, and it stays in its trace.
+A `CLIENT` span calling that port is a call the application itself made to Spider Sense, and it stays in its trace.
 The spans of H2's own bookkeeping are dropped at ingest as well, and they are not in `counts.spans` either.
 An application that opens H2 with `AUTO_SERVER=TRUE` starts a TCP server, and H2 runs that server's statements on an internal database named `management_db_` and the port, which nobody opened and which is renamed at every start.
 A span whose `db.namespace`, or older `db.name`, is exactly that, `management_db_` and digits, is dropped before the ingest cap counts it, whatever sent it, so it raises no tingle and reaches no map, dependency, query or count.
@@ -944,8 +944,8 @@ An error request is counted in the fifth histogram slot only, whatever its durat
 
 Tingles are rows in the `tingle` table, so `/api/overview.tingles` survives a restart and is visible to every Spider Sense process sharing the database.
 That list folds the repeats of one service, kind and title into one entry: the newest of them, with `count` saying how many the window holds.
-The 50 entries are therefore 50 different things, and one busy statement does not push a rarer one out of them.
-The server keeps no in-memory mirror of the last 500, because it would be a second source of truth for the same list.
+The 50 entries are therefore 50 different combinations of service, kind and title, and one busy statement does not push a rarer one out of them.
+The server keeps no in-memory mirror of the last 500, because a mirror would be empty after a restart and would lack the tingles another process wrote to the shared database.
 A span has at most one tingle of each kind, so a span received again raises no second one, in the list or on the live event stream.
 An error tingle is raised for an entry span that failed, and for any other span carrying an exception event of its own, so a failure that propagated up a trace does not produce one tingle per frame.
 `slow-query` uses the span's summary as its `title` and the statement as its `detail`.

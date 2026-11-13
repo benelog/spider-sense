@@ -6,14 +6,14 @@ The loop is the sequence of steps an AI coding agent runs against Spider Sense: 
 [#what-an-agent-needs]
 == What an agent needs
 
-A person reads a scatter and sees the cluster.
-An agent reads text, pays for every token, and needs a verdict it can act on.
-Four requirements follow from that, and every interface below is built on them.
+A person finds a group of slow requests by looking at the scatter chart.
+An agent reads only text, every line it reads takes room in its context, and it needs a pass or a fail to decide its next step.
+Four requirements follow from that, and the interfaces in the next section meet them.
 
 Findings, not charts::
-The primary answer is a ranked, bounded list of things worth fixing.
+`findings` is the command an agent reads first: a ranked list of findings, 20 unless `--limit` says otherwise and 100 at most.
 Each finding carries the numbers that justify it, the trace ids that prove it, and the code location when one is known.
-The UI's series and buckets stay for people.
+The time series and the response-time buckets are left to the UI's charts.
 
 Text first::
 Every agent-facing answer has a Markdown rendering beside the JSON one.
@@ -21,8 +21,8 @@ A trace is an indented tree, a list is a table, and repeated siblings are collap
 The text is deterministic, so the same data renders to the same bytes and two answers can be diffed.
 
 Before and after::
-The agent's question after a change is "did it help".
-Marks name a moment.
+After a change the agent needs to know whether it helped.
+A mark gives a point in time a name.
 `compare` puts the window before a mark beside the window after it, endpoint by endpoint and query by query.
 
 A verdict with an exit code::
@@ -48,10 +48,10 @@ Every answer is served by the same `Queries` the UI uses, so the numbers an agen
 | The first teaches an agent the loop itself: how to start the application under the agent, mark, exercise, read findings, fix, compare and check. The second teaches query tuning: indexes, rewrites, fetch joins and batching, verified with `compare` and `check`.
 
 | Read-only SQL, `POST /api/sql` and the `sql` command
-| The question nobody anticipated. The schema in xref:storage.adoc#schema[Storage] is already the documentation.
+| A question no command has a column for. xref:storage.adoc#schema[Storage] lists the tables and the columns to query.
 
 | MCP, `POST /mcp` and the `mcp` command
-| Hosts without a shell. Seven tools over the same handlers, answering the same text.
+| Hosts without a shell. Eight tools over the same handlers, answering the same text.
 |===
 
 xref:cli.adoc[The CLI] documents every command, xref:mcp.adoc[MCP] the two transports and the eight tools, xref:agent-skill.adoc[The Agent Skill] the skill and its installation, and xref:api.adoc#agent-endpoints[The HTTP API] the wire shapes.
@@ -59,8 +59,8 @@ xref:cli.adoc[The CLI] documents every command, xref:mcp.adoc[MCP] the two trans
 [#choosing-an-interface]
 === Choosing an interface
 
-The CLI and MCP call the same handlers and print the same bytes, so the choice costs nothing in what is answered.
-It is decided by what the host can reach.
+The CLI and MCP call the same handlers and print the same bytes, so both return the same text for the same question.
+The choice depends only on what the host can reach.
 
 [cols="1,1,2",options="header"]
 |===
@@ -70,7 +70,7 @@ It is decided by what the host can reach.
 
 | An agent with a shell (Claude Code, Codex CLI, Gemini CLI, Aider, a script)
 | The CLI and the skill
-| No setup beyond `init`. It works with the application down, `check` is an exit code, output can be piped, and the tool costs no context.
+| No setup beyond `init`. It works with the application down, `check` is an exit code, output can be piped, and no tool schema is loaded into the context.
 
 | A host without a shell (Claude Desktop, an IDE chat panel)
 | MCP
@@ -78,7 +78,7 @@ It is decided by what the host can reach.
 
 | CI, a build gate
 | The CLI's `check`, or the Gradle plugin's task
-| An exit code is what a build understands.
+| A build step passes or fails on its exit code, and `check` exits `0` on a pass and `1` on a fail.
 
 | The application has crashed
 | The CLI, or MCP over stdio
@@ -86,10 +86,10 @@ It is decided by what the host can reach.
 |===
 
 WARNING: Do not enable both the CLI and MCP in one host.
-Two tools that give the same answer make the model choose between them and cost the schema twice.
+Two tools that give the same answer make the model choose between them, and the MCP tool schemas take up context for answers the CLI already gives.
 
 The skill teaches the loop for the CLI.
-The MCP server's `instructions` field carries the same loop in one paragraph, so neither host is taught something the other is not.
+The MCP server's `instructions` field carries the same loop in one paragraph, so a host on MCP gets the same steps as a host on the CLI.
 
 [#the-loop]
 == The loop
@@ -127,12 +127,12 @@ java -jar "$SENSE" resolve n-plus-one:4c5f46be8bc5 --note="fetch join"   # 6. on
 
 . *Start the application under the agent*, with `-javaagent`, or with `JAVA_TOOL_OPTIONS` when the start command is not the agent's to change, and confirm with `status`, which names the mode, the port, the database and how much it holds.
 . *Mark the moment* with `mark before`, then exercise the endpoints in question, run the tests, or run the load generator.
-Call each endpoint once before `mark before`: a cold JVM's first call is not the code's speed, and a before window that holds it makes `compare` say `better` about a change that was never made.
+Call each endpoint once before `mark before`: a cold JVM's first call includes class loading, JIT compilation and opening the connection pool, and a before window that holds it makes `compare` say `better` about a change that was never made.
 . *Read the findings* with `findings --since=before`, and take the top one.
 Read its suspect-change lines first, which say whether the frame's line is in the change just made (xref:cli.adoc#suspect-change[The suspect change]), then open a trace from its `traces` and the code.
 . *Fix the code*, and rebuild and restart when the fix needs it.
 . *Verify* with `mark after`, the same exercise, then `compare --before=before --after=after` and `check`.
-After a restart, call each endpoint once again before `mark after`, for the same reason.
+After a restart the JVM is cold again, so call each endpoint once before `mark after`.
 . *Resolve* the finding once `check` passes, with `resolve <finding id> --note=<the fix>`, so the finding is a `regression`, ranked first, if a later change brings it back.
 
 After a restart there is a fresh `start` mark, so `--since=start` covers the new run without marking anything.
@@ -175,7 +175,7 @@ xref:configuration.adoc#properties[Configuration] lists every property, includin
 == Reading findings
 
 `findings` ranks by severity, then by kind, then by impact, then by id, so the list is stable between two calls over the same data.
-The table is the ranked answer, and the numbered blocks under it are the evidence, one per row and in the same order.
+The table lists the findings in rank order, and the numbered blocks under it hold each row's evidence, one per row and in the same order.
 Each finding carries `why` (the numbers in a sentence), `numbers` (kind-specific), `statement` (when the finding is about one), `code` (application frames, innermost first) and `traces` (at most three).
 xref:findings.adoc[Findings] documents every kind, its numbers and the fix it usually wants.
 
@@ -201,7 +201,7 @@ java -jar "$SENSE" check --since=after --max-p95-ms=300 --max-queries-per-reques
 ----
 
 `compare` gives each endpoint, query and error a verdict.
-The verdict is the first column and the worst rows come first, so the top of each table is the answer.
+The verdict is the first column, and the rows sort `worse`, `new`, `same`, `better`, `gone`, so anything that got worse is at the top of each table.
 Every other cell holds both windows as `before → after`, with `—` where a side has nothing.
 xref:marks-and-compare.adoc#compare[Compare] documents the windows, the rows and the exact verdict thresholds.
 
@@ -225,16 +225,16 @@ If a later change brings the finding back, `findings` reports it as a `regressio
   It carries the same data as the JSON and is smaller.
   Reach for `--json` only when a value has to be parsed.
 * *Keep the window small.*
-  The default `--since=15m` drags in whatever ran before.
-  `--since=before` or `--since=start` answers about the run you care about.
+  The default `--since=15m` includes requests from before the change.
+  `--since=before` or `--since=start` covers only the requests since that mark.
 * *Never quote a number the tool did not print.*
   Percentages, p95s and call counts come from the output, not from an estimate.
 * *Quote the trace id as evidence.*
   The user cannot check a claim about an endpoint that names no trace.
-* *Acknowledge a finding the user has accepted*, with the reason as its note, so the list stays about what is new.
+* *Acknowledge a finding the user has accepted*, with the reason as its note, so it sorts below the findings that are new.
   Never acknowledge one to make `check` pass, because `check` does not look at acknowledgements.
 * *Run `check` before calling a fix done*, and say which rules it passed with which limits.
-* *Resolve a finding once its fix passes `check`*, with the fix as its note, so the fix is guarded from then on.
+* *Resolve a finding once its fix passes `check`*, with the fix as its note, so `findings` reports it as a `regression` and `check` fails if a later change brings it back.
   Treat a `regression` at the top of `findings` as the first thing to fix: a change undid an earlier fix.
 * *`sql` is the last resort, not the first.*
   `findings` and the tables come with the thresholds, the ranking and the evidence already applied.
@@ -243,5 +243,5 @@ If a later change brings the finding back, `findings` reports it as a `regressio
   Adding `-javaagent` to the start command is part of the loop.
   Editing the project's ports, thresholds or `spidersense.*` properties is a change to the project.
 * Nothing in Spider Sense may keep the application from starting.
-  If the agent fails, it logs the failure and gets out of the way.
-  An application that starts but sends nothing therefore has a configuration question, and `status` answers it.
+  If the agent fails during startup, it logs the failure and the application starts without it.
+  When the application runs but no data arrives, the cause is in the configuration, and `status` shows the mode, the port, the database and how much it holds.

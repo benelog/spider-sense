@@ -6,7 +6,7 @@ A mark is a named moment, and `compare` puts the window before a mark beside the
 [#time-selectors]
 == Time selectors
 
-Every agent-facing endpoint takes `since` and `until` instead of `from` and `to`, because an agent thinks in "since I changed the code" rather than in epoch milliseconds.
+Every agent-facing endpoint takes `since` and `until` instead of `from` and `to`, because an agent knows a moment as a mark name or a duration, such as `before`, `start` or `5m`, rather than as epoch milliseconds.
 A selector takes one of six forms.
 
 [cols="1,1,3",options="header"]
@@ -62,7 +62,7 @@ A date-time with an offset or `Z` is the same instant everywhere.
 == Marks
 
 A mark is a named moment: `before`, `after-fix`, `v2`.
-A mark is one row in the `mark` table (xref:storage.adoc#schema[Storage]), shared like everything else, and swept with the retention.
+A mark is one row in the `mark` table (xref:storage.adoc#schema[Storage]), so every process that opens the database sees it, and the retention sweeper deletes it once it is older than the retention.
 
 [source,bash]
 ----
@@ -114,7 +114,7 @@ A process is its `process.pid` and its `service.instance.id`, which the OpenTele
 The pid alone repeats: an application that is a container's entrypoint is pid 1 at every start, and its restarts are seen by the instance id.
 A service that reports no `service.instance.id` is told apart by its pid alone, so a restart of it that reuses the pid is not seen as one.
 The mark is at the earliest span start, log record or metric point of that service in the flush that carries the new process id, never after that flush and never more than a minute before it, since an exporter batches for seconds and the run's first requests arrive after they began.
-`--since=start` therefore means "since the application was last restarted", which is what an agent that just rebuilt the application wants, and it needs no cooperation from anyone.
+`--since=start` therefore means "since the application was last restarted", which is what an agent that just rebuilt the application wants, and nobody has to record a mark for it.
 The retention sweeper and `DELETE /api/data` spare each service's newest start mark, so it lasts as long as the process does.
 The older of two processes sharing the name loses its mark to them, and is not marked again: the writer remembers each process whose mark it has seen stored, so `--since=start` does not jump to that process's next export.
 A restart of the standalone Spider Sense they send to ends that memory: the process that exported last before it is still not marked again, since the `service` row keeps its process id and its `service.instance.id`, but another whose mark is gone is, at its next export.
@@ -133,7 +133,7 @@ xref:ui.adoc#top-bar[Layout and Controls] covers the button and the lines.
 [#compare]
 == Compare
 
-`compare` answers the question after a change: did it help.
+`compare` says, for each endpoint, query group and error group, whether it got better or worse between the window before a change and the window after it.
 
 [source,bash]
 ----
@@ -213,14 +213,14 @@ Every row carries a verdict, decided in this order.
 * `same` otherwise.
 
 Every reason for `worse` is asked before any reason for `better`.
-An endpoint whose errors disappeared while its p95 grew past both bounds is therefore `worse`: that is a failure swallowed behind a slow retry, not a fix.
+An endpoint whose errors disappeared while its p95 grew past both bounds is therefore `worse`, because a slow retry that hides a failure produces the same two changes and is not a fix.
 
 Endpoints are sorted worst first: `worse`, then `new`, `same`, `better`, `gone`, each group by total time descending, then by id.
 Queries and errors are sorted the same way.
 
 === The text rendering
 
-The verdict is the first column and the worst rows come first, so the top of each table is the answer.
+The verdict is the first column, and the rows sort `worse`, `new`, `same`, `better`, `gone`, so anything that got worse is at the top of each table.
 Every other cell holds both windows as `before → after`, with `—` where a side has nothing.
 
 [source]
@@ -271,6 +271,6 @@ Exercise the after window exactly as the before window was exercised: the same e
 A different exercise moves every number, and the verdicts then say what the traffic did rather than what the change did.
 
 Call each endpoint once before `mark before`, and once again before `mark after` when the application was restarted in between.
-A cold JVM's first call pays for class loading, the JIT and the connection pool, so it is not the code's speed.
+A cold JVM's first call includes class loading, JIT compilation and the connection pool's first connections, so its duration does not measure the code.
 A before window that holds it makes `compare` say `better` about a change that was never made, and an after window that holds it says `worse`.
 xref:check.adoc[Check] turns the same window into a pass or a fail.

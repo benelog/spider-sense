@@ -26,7 +26,7 @@ A slow endpoint or an exception is then noticed and understood while the code is
 
 The tests become a diagnosis.::
 A test run under Spider Sense leaves the same traces, queries, errors and logs as a request from a browser, so `findings` says what the code the tests exercised did wrong, and `check` turns that into a build failure.
-This is the fastest feedback there is, for the agent and the person alike: after one `./gradlew test`, the N+1 is named with its statement and its line before anyone opens a browser.
+The agent and the person get this feedback from one `./gradlew test`: the N+1 is named with its statement and its line before anyone opens a browser.
 xref:gradle-plugin.adoc#tests[The Gradle Plugin] and xref:maven.adoc[Maven] show the one-line setup that forwards a test JVM to a standalone Spider Sense.
 
 The OpenTelemetry setup is checked before it ships.::
@@ -50,7 +50,7 @@ The sweeper deletes rows older than a day.
 
 Built for the questions you ask while coding.::
 The screens answer which endpoint is slow, which query made it slow, what a request did step by step, what threw, and what the log said at that moment.
-xref:design.adoc[Design] names the products the screens learned from.
+xref:design.adoc[Design] names the product each screen is modelled on.
 
 == What you see
 
@@ -93,7 +93,7 @@ xref:ui.adoc[Layout and Controls] describes the frame around those pages: the si
 
 == For AI agents
 
-The same jar is a command line, and its answers are made for an agent's loop: change the code, run, hit a few endpoints, read what to fix, check that the fix held.
+The same jar is a command line, and each command covers one step of an agent's loop: change the code, run, hit a few endpoints, read what to fix, check that the fix held.
 
 [source,bash]
 ----
@@ -116,9 +116,9 @@ xref:agent-loop.adoc[The Loop] is where to start.
 
 == The examples
 
-Four deliberately misbehaving applications and a load generator come with the repository, so there is something to look at before there is anything of your own.
+Four deliberately misbehaving applications and a load generator come with the repository, so the screens have data before Spider Sense is attached to an application of your own.
 `spring-orders` is a Spring Boot application over Spring Data JPA with a slow report, a lazy-loading N+1 and a call to another service, so one trace spans two.
-`servlet-warehouse` is the same kind of trouble on plain Servlets under embedded Tomcat.
+`servlet-warehouse` has a full-scan search, an N+1 page and a slow report on plain Servlets under embedded Tomcat.
 `batch-worker` has no web server and shows slow jobs, a pool that runs dry, log-only errors and a thread leak.
 `silk-bookstore` is a Spider Silk application over spring-jdbc and H2 with a full-scan search, an N+1 page and an endpoint that fails at random.
 `load-gen` drives the web applications at a few requests per second.
@@ -131,7 +131,7 @@ https://spider-sense.benelog.net/demo[A recording of that demo] is published as 
 xref:install.adoc[Installation] gets the jar, from Maven Central or from a checkout.
 xref:modes.adoc[The Three Modes] explains agent, forwarding and standalone, and which one a given setup wants.
 xref:configuration.adoc[Configuration] lists every property.
-xref:agent-loop.adoc[The Loop] is the same product from an AI agent's side.
+xref:agent-loop.adoc[The Loop] lists the steps an AI agent runs with the command line.
 
 https://github.com/{project-repo}[The repository] holds the specifications the manual is written from.
 The license is Apache-2.0.

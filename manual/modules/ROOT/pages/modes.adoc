@@ -2,7 +2,7 @@
 :navtitle: The Three Modes
 
 One jar runs three ways: as an agent that also hosts the UI, as an agent that forwards to a Spider Sense elsewhere, and as a collector and UI on their own.
-The command line is a fourth way in, and it starts no server at all.
+The jar is also a command line: with a command as its first argument it starts no server.
 
 Spider Sense is a `-javaagent`, so it has to be on the JVM's command line when the application starts.
 An application that is already running cannot be brought under it, and there is no supported way to attach later.
@@ -38,7 +38,7 @@ java -javaagent:"$SENSE" -Dotel.service.name=my-app -cp build/classes/java/main 
 
 The OpenTelemetry Java agent instruments the application, and a collector and UI start inside the same JVM on port 4000.
 The agent exports to them over loopback.
-Agent mode is one option, one process, and the UI at http://127.0.0.1:4000[].
+Agent mode needs one JVM option and no second process, and the UI is at http://127.0.0.1:4000[].
 
 Before the application's own output, the launcher prints one line on stdout:
 
@@ -78,7 +78,7 @@ The application starts and exports all the same, and the first export after the 
 Until then the OpenTelemetry agent logs each failed export with its stack trace, a few times a minute at most.
 They are left on: the agent's only switch for them, `-Dotel.javaagent.logging=none`, would also silence every export error that has another cause.
 Forwarding is also the right mode for a test task.
-A test JVM is short-lived and may be forked more than once, and several embedded instances would fight over the port.
+A test JVM is short-lived and may be forked more than once, and only one of several embedded instances can bind the port.
 
 [#standalone]
 == Standalone
@@ -231,9 +231,9 @@ func main() {
 OTEL_SERVICE_NAME=my-app OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4000 go run .
 ----
 
-The exporter is the OTLP/HTTP one by construction, so Go needs no protocol variable.
+The `otlptracehttp` and `otlpmetrichttp` exporters send OTLP/HTTP only, so Go needs no protocol variable.
 The meter provider is what `otelhttp` records `http.server.request.duration` to, and `runtime.Start` adds the goroutine count, the heap and the GC to it; both appear on the Metrics page.
-The reader exports every ten seconds instead of the SDK's default of sixty, so a chart moves while you watch it.
+The reader exports every ten seconds instead of the SDK's default of sixty, so a chart gets a new point every ten seconds.
 `otelhttp` names each server span after the `ServeMux` pattern, so the Endpoints page shows `GET /hello` rather than one row for the whole server.
 The queries appear only when the database calls make spans too, which in Go means wrapping `database/sql` with an instrumentation library, and in Python and Node.js happens for the drivers the packages above cover.
 
@@ -263,7 +263,7 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4000 OTEL_EXPORTER_OTLP_PROTOCOL=ht
 ----
 
 This setup lacks the defaults and the extension that the Spider Sense jar adds in agent mode: the endpoint and protocol set for you, a one-second export delay, the runtime metrics on, and `code.stacktrace` on slow queries (xref:design.adoc#premain[What premain does] and xref:design.adoc#extension[The extension]).
-Everything else, the pages, the findings and the CLI, is the same, because it is the same data.
+Everything else, the pages, the findings and the CLI, is the same, because the receiver stores the stock agent's spans, metrics and logs in the same tables.
 The extension is also what reads the index catalog of the tables a slow statement touches, so a finding's xref:findings.adoc#schema[schema block] exists only for a service that ran under the Spider Sense jar.
 It is also what reports the route of a Spider Silk request, so under the stock agent every request of a Spider Silk application is the one endpoint `GET /*` (xref:design.adoc#spider-silk-routes[Spider Silk routes]).
 The receiver also accepts OTLP/JSON, so a shell can post a span with `curl`:
@@ -290,7 +290,7 @@ java -jar "$SENSE" findings --since=start
 An argument that does not start with `-` is a command, and no server starts.
 The command asks the running Spider Sense over HTTP, or reads the H2 file directly when none is running, and prints text.
 It is for people in a terminal and for AI agents.
-xref:cli.adoc[The CLI] documents every command, and xref:agent-loop.adoc[The Loop] is how an AI agent uses them.
+xref:cli.adoc[The CLI] documents every command, and xref:agent-loop.adoc[The Loop] gives the order in which an AI agent runs them.
 
 [#java-versions]
 == Java versions
@@ -337,10 +337,10 @@ tasks.named('run') {
 }
 ----
 
-When the build file is not yours to edit, `./gradlew installDist` and the start script above are the cleaner route.
+When the build file is not yours to edit, use `./gradlew installDist` and the start script above, which change nothing in the build.
 
 WARNING: `JAVA_TOOL_OPTIONS` works too, but every JVM the command starts picks it up, including the Gradle daemon, which then tries to host a Spider Sense of its own on port 4000.
-Use `--no-daemon` with it, or give the daemon nothing to collide with.
+Use `--no-daemon` with it, or set `spidersense.collector` so that no JVM the command starts hosts a Spider Sense (<<forwarding,Agent, forwarding>>).
 
 == Knowing it worked
 
@@ -369,7 +369,7 @@ xref:marks-and-compare.adoc#marks[Marks] describes them.
 | Nothing is running on that port, or the application was started on another one. Pass `--url=http://127.0.0.1:<port>`, or read the file directly with `--db=`.
 
 | The application starts but `counts.spans` stays at 0
-| The agent did not attach. `-javaagent:` was not on the JVM's own command line, which happens with a wrapper script, a container, or an IDE run configuration. Check the application's own stdout, where a failure in `premain` is logged.
+| The agent did not attach. `-javaagent:` was not on the JVM's own command line, which happens with a wrapper script, a container, or an IDE run configuration. Check the application's own stderr, where a failure in `premain` is logged.
 
 | The service is not called what you expected
 | Without `-Dotel.service.name=` the service is `spring.application.name`, else the jar or the project it was started from (xref:configuration.adoc#service-name[The service name]). Set `-Dotel.service.name=` and restart.
@@ -399,7 +399,7 @@ xref:marks-and-compare.adoc#marks[Marks] describes them.
 | The protobuf library of Spider Sense's own OTLP receiver calls `sun.misc.Unsafe` when it decodes the first export, and the JVM warns about that from Java 24 on. The jar is the server the launcher extracted under `java.io.tmpdir`, in the application's JVM in agent mode and in the standalone's own. The warning is harmless, and `--sun-misc-unsafe-memory-access=allow` on the JVM's own command line silences it. `deny` replaces it with a warning of protobuf's own, which then runs without `Unsafe`, and it denies `Unsafe` to the application's libraries as well.
 |===
 
-When the application runs but Spider Sense collects nothing, the cause is in the configuration.
-`status` and the application's stdout are where to look.
+When the application runs but Spider Sense collects nothing, run `status` and read the `[spider-sense]` lines the launcher printed.
+`status` names the port, the mode and the span count, and the launcher prints its `UI:` line on stdout and a failure on stderr.
 
-`scripts/demo.sh` and `scripts/demo-shared.sh` in xref:examples.adoc[The Examples] run these modes for real: `demo.sh` starts four applications each with its own embedded Spider Sense, and `demo-shared.sh` forwards the same four to one standalone.
+`scripts/demo.sh` and `scripts/demo-shared.sh` in xref:examples.adoc[The Examples] run these modes with the example applications: `demo.sh` starts four applications each with its own embedded Spider Sense, and `demo-shared.sh` forwards the same four to one standalone.
