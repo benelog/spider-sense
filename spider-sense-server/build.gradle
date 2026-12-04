@@ -118,4 +118,10 @@ test {
     systemProperty 'org.slf4j.simpleLogger.defaultLogLevel',
             project.findProperty('senseLogLevel') ?: 'warn'
     testLogging.showStandardStreams = Boolean.valueOf(project.findProperty('senseVerbose') ?: 'false')
+    // ExportDelayTest reads the batch delay the launcher sets out of its source, so a change
+    // there runs the tests again.
+    inputs.file(rootProject.layout.projectDirectory.file(
+            'spider-sense-agent/src/main/java/net/benelog/spidersense/launcher/SpiderSenseAgent.java'))
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+            .withPropertyName('launcherSource')
 }

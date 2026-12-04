@@ -111,6 +111,7 @@ Unset, the agent's detectors name the service, and the extension's <<service-nam
 `otel.bsp.schedule.delay=1000`, `otel.blrp.schedule.delay=1000`, `otel.metric.export.interval=5000`::
 Spans and log records are exported every second and metrics every five seconds, so a request is in the UI a second or two after it ends.
 The Map's 2.2 s wait for the other span of a call is two of those span delays and one flush of the writer (xref:pages.adoc#map[Map]).
+The server cannot load the launcher, so it repeats the span delay, and a test of the server reads the launcher's source and fails when the two differ.
 `otel.metrics.exporter=otlp`, `otel.logs.exporter=otlp`, `otel.traces.exporter=otlp`::
 Every signal goes to the collector.
 When step 2 failed, or started nothing for the Java version, and no Spider Sense answers at the port, all three are `none` instead, because every export there would fail.

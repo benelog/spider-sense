@@ -81,8 +81,10 @@ public final class Queries {
     /**
      * The delay of the batch that carries a span out of a process, which
      * {@code SpiderSenseAgent.applyOtelDefaults} sets as {@code otel.bsp.schedule.delay}.
+     * Neither module can read the other's constant, so {@code ExportDelayTest} reads the
+     * launcher's source and compares the two.
      */
-    private static final long EXPORT_DELAY_MS = 1_000;
+    static final long EXPORT_DELAY_MS = 1_000;
 
     /**
      * How long after a span ended the map takes what is missing of its call to be missing for

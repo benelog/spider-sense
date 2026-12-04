@@ -301,7 +301,8 @@ public final class SpiderSenseAgent {
             setDefault(settings, "otel.service.name", config.service());
         }
         // A local tool should show a request within a second or two. The map's settle time
-        // (Queries.SETTLE_MS, in the server, which cannot read this) is reckoned from the first.
+        // (Queries.SETTLE_MS, in the server, which cannot read this) is reckoned from the first;
+        // the server's ExportDelayTest reads this line and fails when the two disagree.
         setDefault(settings, "otel.bsp.schedule.delay", "1000");
         setDefault(settings, "otel.blrp.schedule.delay", "1000");
         setDefault(settings, "otel.metric.export.interval", "5000");
