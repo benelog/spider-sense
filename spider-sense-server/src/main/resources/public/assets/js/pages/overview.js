@@ -72,6 +72,8 @@ export function render(root, ctx) {
   let kinds = pressedKinds(ctx.query());
   let lastSeries = {};
   let findingsAnswered = false;
+  // An answer whose height is not remembered yet: one that came before the panel was in the page.
+  let findingsUnnoted = false;
   let findingsScope = '';
   // The tingles entry opened the page; the feed is shown once it has painted (ui.adoc#tingle-badge).
   let feedWanted = ctx.initialQuery.focus === 'tingles';
@@ -122,6 +124,7 @@ export function render(root, ctx) {
   function paintFindings(list) {
     const place = placeUnderFindings();
     findingsAnswered = true;
+    findingsUnnoted = true;
     releaseFindingsHeight();
     renderList(findingsBody, list, {
       key: (f) => f.id,
@@ -157,10 +160,23 @@ export function render(root, ctx) {
     Object.assign(findingsBody.style, { height: '', overflow: '' });
   }
 
-  /** Remembers the height the answer takes by itself, which a Live refresh's hold on the panel does not change. */
+  /**
+   * Remembers the height the answer takes by itself, which a Live refresh's hold on the panel does
+   * not change. Out of the page it measures nothing, so findings that answer before the overview
+   * are noted by the paint that puts the panel in; an error box since then has nothing to note.
+   */
   function noteFindingsHeight() {
+    if (!findingsUnnoted) return;
     const { height } = findingsBody.getBoundingClientRect();
-    if (height) rememberFindingsHeight(height);
+    if (!height) return;
+    rememberFindingsHeight(height);
+    findingsUnnoted = false;
+  }
+
+  /** What a findings failure does: the error box is not clipped, and its height is not the answer's. */
+  function findingsFailed() {
+    findingsUnnoted = false;
+    releaseFindingsHeight();
   }
 
   /**
@@ -365,6 +381,7 @@ export function render(root, ctx) {
       return;
     }
     layout.build();
+    noteFindingsHeight();
     modeSwitch.sync();
     paintStats(data.totals || {}, (api.state.status || {}).thresholds);
     paintChart(data.series || {});
@@ -387,7 +404,7 @@ export function render(root, ctx) {
     fetch: () => api.findings({ limit: 5, hideAcked: true }),
     paint: (found) => paintFindings(found.findings || []),
     body: findingsBody,
-    onError: releaseFindingsHeight,
+    onError: findingsFailed,
   });
   const load = () => { holdFindingsHeight(); loader.load(); findingsLoader.load(); };
 

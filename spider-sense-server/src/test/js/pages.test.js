@@ -2,6 +2,7 @@
 // interactions the refactors touched. The browser is browser-env.js, so this is a smoke test of
 // the page code, not of the layout.
 import './browser-env.js';
+import { Element } from './fake-dom.js';
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -1029,14 +1030,14 @@ test('the Overview asks for the service the top bar names (api.adoc#overview)', 
   }
 });
 
-/** Runs `body` with /api/findings held until the `release` it is handed is called, once per `hold`. */
-async function withFindingsHeld(body) {
+/** Runs `body` with /api/findings, or the read `path` names, held until the `release` it is handed is called, once per `hold`. */
+async function withFindingsHeld(body, path = '/api/findings') {
   const real = globalThis.fetch;
   let open = Promise.resolve();
   let release = () => {};
   const hold = () => { open = new Promise((r) => { release = r; }); };
   globalThis.fetch = async (url, init) => {
-    if (String(url).startsWith('/api/findings?')) await open;
+    if (String(url).startsWith(path + '?')) await open;
     return real(url, init);
   };
   try {
@@ -1214,6 +1215,57 @@ test('the findings panel reserves the height of its last answer at this width, a
       instance.destroy();
     });
   } finally {
+    globalThis.localStorage = storage;
+    delete globalThis.innerWidth;
+  }
+});
+
+test('findings that answer before the overview have their height noted once the panel is in the page, and an error box never (pages.adoc#overview)', async () => {
+  const stored = new Map();
+  const storage = globalThis.localStorage;
+  const rect = Element.prototype.getBoundingClientRect;
+  const real = globalThis.fetch;
+  let failFindings = false;
+  globalThis.localStorage = { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => stored.set(k, v) };
+  globalThis.innerWidth = 1440;
+  // A browser measures nothing out of the page, and an error box is shorter than the answer.
+  Element.prototype.getBoundingClientRect = function () {
+    const height = !this.isConnected ? 0 : this.querySelector('.error-box') ? 80 : 300;
+    return { left: 0, top: 0, width: 600, height };
+  };
+  globalThis.fetch = async (url, init) => {
+    if (failFindings && String(url).startsWith('/api/findings?')) return new Response('{"error":"no"}', { status: 500 });
+    return real(url, init);
+  };
+  try {
+    await withFindingsHeld(async ({ release, hold }) => {
+      api.state.service = '';
+      const page = await import(JS + 'pages/overview.js');
+      const root = document.createElement('main');
+      document.body.replaceChildren(root);
+      const instance = page.render(root, pageContext({}));
+      try {
+        await settle(60);
+        assert.equal(root.querySelector('.findings'), null, 'the overview is held, so the panel is not in the page');
+        assert.equal(stored.size, 0, 'nothing to measure yet');
+        release();
+        await until(() => root.querySelector('.findings .finding'), 'the findings, then the overview');
+        assert.deepEqual([...stored.values()].map((v) => JSON.parse(v)), [{ width: 1440, height: 300 }]);
+        stored.clear();
+        hold();
+        failFindings = true;
+        instance.refresh();
+        await until(() => root.querySelector('.findings .error-box'), 'the error box, before the overview');
+        release();
+        await settle(60);
+        assert.equal(stored.size, 0, 'the paint after an error box remembers nothing');
+      } finally {
+        instance.destroy();
+      }
+    }, '/api/overview');
+  } finally {
+    Element.prototype.getBoundingClientRect = rect;
+    globalThis.fetch = real;
     globalThis.localStorage = storage;
     delete globalThis.innerWidth;
   }
