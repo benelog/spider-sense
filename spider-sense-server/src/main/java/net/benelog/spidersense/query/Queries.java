@@ -2200,11 +2200,16 @@ public final class Queries {
         Targets targets = targets(window, settled);
         edges.addAll(targets.edges());
         // A service with no request of its own, a worker whose jobs still call a
-        // database, is on the map through the edges it starts: one node per service.
+        // database, is on the map through the edges it starts, and a consumer through the edge
+        // from its destination: one node per service.
         for (Stats.Edge edge : edges) {
             String caller = Stats.Node.serviceOf(edge.from());
             if (caller != null) {
                 named.add(caller);
+            }
+            String callee = Stats.Node.serviceOf(edge.to());
+            if (callee != null) {
+                named.add(callee);
             }
         }
 
@@ -2249,7 +2254,18 @@ public final class Queries {
         return node.isService() ? 1 : 2;
     }
 
-    /** One edge per pair of services whose spans are parent and child in a trace. */
+    /**
+     * Whether the span {@code p} is a call to a messaging destination: an outbound span of the
+     * {@code messaging} category, which the map draws as a call to the destination's node whoever
+     * consumes the message ({@link #targets}).
+     */
+    private static final String CALLS_A_DESTINATION =
+            "(p.category = 'messaging' AND p.kind NOT IN ('SERVER', 'CONSUMER'))";
+
+    /**
+     * One edge per pair of services whose spans are parent and child in a trace, but for a message:
+     * a consumer in another service is an edge from the destination ({@link #targets}).
+     */
     private List<Stats.Edge> serviceEdges(Window window) {
         return sql.query(
                 "SELECT p.service AS caller, c.service AS callee, COUNT(*) AS calls,"
@@ -2259,6 +2275,7 @@ public final class Queries {
                         + " FROM span c JOIN span p ON p.trace_id = c.trace_id"
                         + " AND p.span_id = c.parent_span_id"
                         + " WHERE c.start_ms BETWEEN ? AND ? AND c.entry AND p.service <> c.service"
+                        + " AND NOT " + CALLS_A_DESTINATION
                         + " GROUP BY p.service, c.service",
                 List.of(window.from(), window.to()), rs -> edge(rs,
                         Stats.Node.serviceId(rs.getString("caller")),
@@ -2311,9 +2328,12 @@ public final class Queries {
      * traced service, and is left out: a call to another service is already a
      * {@code service → service} edge, an HTTP or RPC call a service makes to itself is no
      * edge at all, and neither is a call to an ignored endpoint, which is no request. A
-     * message a service produces and consumes itself still went through the broker, so it
-     * stays a call to the destination. They are keyed by trace id and span id together, as
-     * {@link Ancestry} keys a span: a span id is unique within its trace only.
+     * message went through the broker, so a span that sends one is always a call to the
+     * destination, whether or not a consumer has landed and wherever it runs, and a consumer in
+     * another service is an edge from the destination to that service: {@code producer → queue →
+     * consumer}. One its own service consumes is no edge, since it would run back to where the
+     * message came from. They are keyed by trace id and span id together, as {@link Ancestry} keys
+     * a span: a span id is unique within its trace only.
      *
      * <p>An {@code http} or {@code rpc} span counts once it has settled, since the server span that
      * would leave it out may still be on its way. A database has no span of its own to wait for, and
@@ -2328,6 +2348,7 @@ public final class Queries {
                 "SELECT DISTINCT c.trace_id, c.parent_span_id FROM span c JOIN span p"
                         + " ON p.trace_id = c.trace_id AND p.span_id = c.parent_span_id"
                         + " WHERE c.start_ms BETWEEN ? AND ? AND c.kind IN ('SERVER', 'CONSUMER')"
+                        + " AND NOT " + CALLS_A_DESTINATION
                         + " AND (p.service <> c.service OR p.category IN ('http', 'rpc'))",
                 List.of(window.from(), window.to()),
                 rs -> Ancestry.key(rs.getString(1), rs.getString(2))));
@@ -2350,7 +2371,39 @@ public final class Queries {
             edges.add(new Stats.Edge(Stats.Node.serviceId(caller.service()), caller.target().nodeId(),
                     stats.calls(), stats.errors(), stats.avgMs(), stats.p95Ms()));
         });
+        consumers(window).forEach((consumer, calls) -> {
+            // A message sent before the window and consumed in it: the destination is on the map
+            // as the source of the edge, with no call of the window to its name.
+            if (!byTarget.containsKey(consumer.target())) {
+                nodes.add(Stats.Node.target(consumer.target().category(), consumer.target().target(), 0, 0, 0, 0));
+                byTarget.put(consumer.target(), new Calls());
+            }
+            CallStats stats = calls.stats();
+            edges.add(new Stats.Edge(consumer.target().nodeId(), Stats.Node.serviceId(consumer.service()),
+                    stats.calls(), stats.errors(), stats.avgMs(), stats.p95Ms()));
+        });
         return new Targets(nodes, edges);
+    }
+
+    /**
+     * The entry spans of the window that a call to a messaging destination in another service
+     * started, grouped by that destination and the service that consumed: one edge from the
+     * destination per consumer. The numbers are the consumers' spans, as a
+     * {@code service → service} edge's are the callee's.
+     */
+    private Map<CallerKey, Calls> consumers(Window window) {
+        Map<CallerKey, Calls> byConsumer = new LinkedHashMap<>();
+        sql.forEach("SELECT p.trace_id, p.span_id, p.parent_span_id, p.service, p.name, p.kind, p.start_ns,"
+                + " p.duration_ns, p.status, p.status_message, p.scope, p.category, p.attributes,"
+                + " NULL AS events, c.service AS consumer, c.duration_ns AS consumer_ns, c.error AS consumer_error"
+                + " FROM span c JOIN span p ON p.trace_id = c.trace_id AND p.span_id = c.parent_span_id"
+                + " WHERE c.start_ms BETWEEN ? AND ? AND c.entry AND p.service <> c.service"
+                + " AND " + CALLS_A_DESTINATION, List.of(window.from(), window.to()), rs -> {
+                    TargetKey destination = new TargetKey(rs.getString("category"), target(Rows.span(rs)));
+                    byConsumer.computeIfAbsent(new CallerKey(destination, rs.getString("consumer")),
+                            key -> new Calls()).add(Rows.ms(rs, "consumer_ns"), rs.getBoolean("consumer_error"));
+                });
+        return byConsumer;
     }
 
     /**

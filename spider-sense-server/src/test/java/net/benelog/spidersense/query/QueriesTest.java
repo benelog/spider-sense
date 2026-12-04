@@ -695,6 +695,56 @@ class QueriesTest {
     }
 
     /**
+     * A message's consumer may land minutes after its producer, or never. The destination stays a
+     * node whether or not it has, and a consumer in another service is an edge from it, so the
+     * Map gains the consumer and keeps everything it had: {@code producer → queue → consumer}.
+     */
+    @Test
+    void aQueueStaysOnTheMapWhenItsConsumerInAnotherServiceLands() {
+        Span.Builder publish = Otlp.span(traceId(1), spanId(1), "events publish", Span.SpanKind.SPAN_KIND_PRODUCER,
+                NOW, 20, Otlp.attr("messaging.system", "kafka"), Otlp.attr("messaging.destination.name", "events"));
+        decoder.ingest(Otlp.traces(Otlp.service("worker"), publish));
+        flush();
+
+        assertThat(nodes(NOW + 20)).containsExactly("svc:worker", "messaging:events");
+        assertThat(edges(NOW + 20)).containsExactly("svc:worker -> messaging:events 1");
+
+        decoder.ingest(Otlp.traces(Otlp.service("reader"), Otlp.child(publish, spanId(2), "events process",
+                Span.SpanKind.SPAN_KIND_CONSUMER, NOW + 5, 30, Otlp.attr("messaging.system", "kafka"),
+                Otlp.attr("messaging.destination.name", "events"))));
+        flush();
+
+        for (long now : new long[] {NOW + 35, LONG_AFTER}) {
+            assertThat(nodes(now)).containsExactly("svc:reader", "svc:worker", "messaging:events");
+            assertThat(edges(now)).containsExactlyInAnyOrder("svc:worker -> messaging:events 1",
+                    "messaging:events -> svc:reader 1");
+        }
+        Stats.Edge consumed = queries.map(window, LONG_AFTER).edges().stream()
+                .filter(edge -> edge.to().equals("svc:reader")).findFirst().orElseThrow();
+        assertThat(consumed.avgMs()).as("the consumer's span, as a service's callee's").isEqualTo(30.0);
+        assertThat(queries.dependencies("worker", window)).extracting(Stats.Dependency::target)
+                .containsExactly("events");
+    }
+
+    /** A message sent before the window and consumed in it still came from its destination. */
+    @Test
+    void aMessageSentBeforeTheWindowComesFromItsDestination() {
+        Span.Builder publish = Otlp.span(traceId(1), spanId(1), "events publish", Span.SpanKind.SPAN_KIND_PRODUCER,
+                NOW - 120_000, 20, Otlp.attr("messaging.system", "kafka"),
+                Otlp.attr("messaging.destination.name", "events"));
+        decoder.ingest(Otlp.traces(
+                Otlp.resourceSpans(Otlp.service("worker"), publish),
+                Otlp.resourceSpans(Otlp.service("reader"), Otlp.child(publish, spanId(2), "events process",
+                        Span.SpanKind.SPAN_KIND_CONSUMER, NOW, 30, Otlp.attr("messaging.system", "kafka"),
+                        Otlp.attr("messaging.destination.name", "events")))));
+        flush();
+
+        assertThat(queries.map(window, LONG_AFTER).nodes()).extracting(node -> node.id() + " " + node.calls())
+                .containsExactly("svc:reader 0", "messaging:events 0");
+        assertThat(edges(LONG_AFTER)).containsExactly("messaging:events -> svc:reader 1");
+    }
+
+    /**
      * The same race the other way round: a server span stored before the client span that made
      * the call has no parent to find, and would read as a request from outside until the client
      * span lands. The {@code user} node would come and go with it.

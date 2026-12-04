@@ -391,18 +391,23 @@ There is one node per service, per database, per external HTTP host and per mess
 Its numbers are the `ServiceSummary` numbers.
 * A `service → service` edge is counted from the entry spans of the callee whose parent span, in the same trace, belongs to another service.
 `calls`, `errors`, `avgMs` and `p95Ms` are those entry spans'.
+An entry span whose parent sends a message is the exception: it counts as an edge from the messaging destination (below).
 * A `user → service` edge is counted from `SERVER` and `CONSUMER` entry spans whose parent is absent or not stored: the request came from something that is not traced.
 A span whose parent is not stored counts only once it ended more than 2.2 s before the server's clock, because that parent may be a client span still on its way (xref:pages.adoc#map[Map]).
 * Every other node is an outbound target, grouped as the `dependencies` of <<services,`+GET /api/services/{name}+`>> group them.
 `kind` is `db`, `http`, `messaging` or `rpc`, and `name` is the dependency's `target`.
 An edge runs from each service that calls it.
 A root `CLIENT` or `PRODUCER` span, such as a traced load generator's request, is a call too, so a service whose requests go to a host nobody traces is on the map with that host, and has it among its `dependencies`.
-An outbound span whose child is a `SERVER` or `CONSUMER` span called a traced service, so it is no external target.
+An outbound span whose child is a `SERVER` or `CONSUMER` span called a traced service, so it is no external target, unless it sends a message.
 An `http` or `rpc` span counts only once it ended more than 2.2 s before the server's clock, because that child may still be on its way, and the `dependencies` of a service do not wait.
 A call to another service counts as that `service → service` edge: a call to `localhost:8081` therefore shows as a call to `silk-bookstore` when the bookstore is traced too.
 An HTTP or RPC call a service makes to itself, such as a job calling its own endpoint, counts as nothing, since no edge runs from a service to itself.
 A call to an ignored endpoint of a traced service (xref:configuration.adoc#ignored-endpoints[Ignored endpoints]) counts as nothing too, since that endpoint answered no request.
-A message a service produces and consumes itself still went through the broker, so its `PRODUCER` span is a call to the `messaging` destination, and the service is on the map with it.
+A message went through the broker whoever consumes it, so an outbound `messaging` span, the `PRODUCER` span that sends it, is always a call to the `messaging` destination, whether or not a consumer has landed.
+The destination's node therefore stays when the consumer lands, however late.
+A consumer in another service is an edge from the destination to that service, `messaging:events → svc:reader`, and its `calls`, `errors`, `avgMs` and `p95Ms` are the consumer's entry spans', as a `service → service` edge's are the callee's.
+A message the producing service consumes itself is no edge, since it would run back to where it came from, and the service is on the map with the destination all the same.
+A message sent before the window and consumed in it puts the destination on the map with no calls, as the source of the consumer's edge.
 An ignored endpoint's own span is a request the service answered rather than a call it made, so it is neither a dependency nor an edge: a health check never shows as a call to the service's own host and port.
 * A node with no edge is not listed, so a service whose only traffic is calls to itself does not appear.
 * A parent is "not stored" only when it is absent from the database, whatever the window.

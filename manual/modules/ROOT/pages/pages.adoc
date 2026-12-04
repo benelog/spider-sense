@@ -239,6 +239,7 @@ It draws the services, the databases and the external hosts as nodes, and the ca
 
 A full-height panel holds one SVG, drawn by hand without a library.
 The layout runs left to right in columns: the `user` node first, then the services ordered by the longest path from a source, then the external nodes (databases, hosts, destinations) in the last column.
+A messaging destination a traced service consumes from is on the path, in the column after its producers, so a message reads producer → queue → consumer.
 A service that no traced call reaches is a source.
 A cycle has no longest path, so the call that closes it is set aside for the layout: a walk from the sources, then from the services the `user` node calls, then from the rest, each by name, finds that call, and the services of a cycle start in the first service column whatever order the API lists them in.
 Nodes within a column are ordered by the mean row of their callers in earlier columns, ties by name, one row each.
@@ -253,6 +254,7 @@ The two sides export on batches of their own, so either span can land first.
 An HTTP or RPC call counts as a call to a host nobody traces only once it ended more than 2.2 s ago, and a request whose caller's span is not stored counts as traffic from outside only after the same wait.
 By then the other span has landed, if there is one.
 A host nobody traces therefore reaches the Map that much later, while a database or a queue reaches it at once.
+A queue stays when a consumer of its messages lands, however late: the producer's span is always a call to the queue, and a consumer in another service is an edge from the queue to that service, so the consumer adds a node and an edge and takes none away.
 A window that ended long enough ago holds no call still waiting, so it reads the same whenever it is asked.
 The 2.2 s is two of the agent's batch delays (xref:configuration.adoc#opentelemetry-properties[`otel.bsp.schedule.delay`]) and one flush of the writer, so a sender on a longer delay can still show such a call for a moment.
 

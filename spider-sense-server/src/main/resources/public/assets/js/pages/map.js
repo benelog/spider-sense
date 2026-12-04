@@ -606,7 +606,8 @@ function compareNodes(a, b) {
 
 /**
  * Columns left to right: the user, the services ordered by the longest path from a
- * source, then every external target. Inside a column, nodes are ordered by the mean row of
+ * source, then every external target. A destination a service consumes from is on that path, in
+ * the column after its producers, so a message reads producer → queue → consumer. Inside a column, nodes are ordered by the mean row of
  * their callers in earlier columns, then by name, and a node no earlier column calls comes after
  * the ones that have a caller. The columns are ordered from the left, so each one has its
  * callers' rows to read. `pitches` holds, by row, the distance to the next row where routeEdges
@@ -620,19 +621,23 @@ export function layout(nodes, edges, pitches = []) {
     if (!map.has(key)) map.set(key, new Set());
     map.get(key).add(value);
   };
+  // What the longest path runs through: the services, and the destinations an edge leaves for one.
+  const relays = new Set(edges.filter((e) => kindOf(e.to) === 'service' && kindOf(e.from) !== 'service'
+    && kindOf(e.from) !== 'user' && byId.has(e.from)).map((e) => e.from));
+  const onTheWay = (id) => kindOf(id) === 'service' || relays.has(id);
   for (const e of edges) {
-    if (kindOf(e.from) !== 'service' || kindOf(e.to) !== 'service') continue;
+    if (!onTheWay(e.from) || !onTheWay(e.to)) continue;
     add(parents, e.to, e.from);
     add(children, e.from, e.to);
   }
   const byName = (a, b) => compareNodes(byId.get(a), byId.get(b));
-  const services = nodes.filter((n) => n.kind === 'service').map((n) => n.id).sort(byName);
+  const ranked = nodes.filter((n) => onTheWay(n.id)).map((n) => n.id).sort(byName);
 
   // A cycle has no longest path, so the edge that closes it is set aside. A walk from the
   // sources, then from the services the user calls, then from the rest, all by name, finds
   // that edge whatever order the API lists the nodes in, and a cycle starts where traffic enters.
   const fromUser = new Set(edges.filter((e) => kindOf(e.from) === 'user' && kindOf(e.to) === 'service').map((e) => e.to));
-  const starts = [...services.filter((id) => !parents.has(id)), ...services.filter((id) => fromUser.has(id)), ...services];
+  const starts = [...ranked.filter((id) => !parents.has(id)), ...ranked.filter((id) => fromUser.has(id)), ...ranked];
   const closing = new Set();
   const onPath = new Set(), walked = new Set();
   const walk = (id) => {
@@ -654,12 +659,12 @@ export function layout(nodes, edges, pitches = []) {
     depths.set(id, d);
     return d;
   };
-  for (const id of services) depthOf(id);
+  for (const id of ranked) depthOf(id);
 
-  const maxDepth = nodes.reduce((m, n) => (n.kind === 'service' ? Math.max(m, depths.get(n.id) || 0) : m), 0);
+  const maxDepth = nodes.reduce((m, n) => (onTheWay(n.id) ? Math.max(m, depths.get(n.id) || 0) : m), 0);
   const columnOf = (n) => {
     if (n.kind === 'user') return 0;
-    if (n.kind === 'service') return 1 + (depths.get(n.id) || 0);
+    if (onTheWay(n.id)) return 1 + (depths.get(n.id) || 0);
     return maxDepth + 2;
   };
   const columns = new Map();

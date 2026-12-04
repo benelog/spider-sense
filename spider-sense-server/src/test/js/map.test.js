@@ -178,6 +178,21 @@ test('layout puts the user first, services by their longest path, externals last
   assert.deepEqual(['user', 'svc:a', 'svc:b', 'svc:c', 'db:x'].map((id) => positions.get(id).column), [0, 1, 2, 3, 4]);
 });
 
+test('a destination a service consumes from sits between its producer and its consumer', () => {
+  const nodes = [
+    node('user', 'user'), node('svc:worker', 'service', 'worker'), node('svc:reader', 'service', 'reader'),
+    node('messaging:events', 'messaging', 'events'), node('messaging:audit', 'messaging', 'audit'), node('db:r', 'db', 'r'),
+  ];
+  const edges = [
+    { from: 'user', to: 'svc:worker' }, { from: 'svc:worker', to: 'messaging:events' }, { from: 'svc:worker', to: 'messaging:audit' },
+    { from: 'messaging:events', to: 'svc:reader' }, { from: 'svc:reader', to: 'db:r' },
+  ];
+  const { positions, columns } = layout(nodes, edges);
+  assert.equal(columns, 5);
+  assert.deepEqual(['user', 'svc:worker', 'messaging:events', 'svc:reader', 'messaging:audit', 'db:r'].map((id) => positions.get(id).column),
+    [0, 1, 2, 3, 4, 4], 'producer, queue, consumer, then the targets nobody consumes from');
+});
+
 test('layout sorts a column by name and survives a cycle', () => {
   const nodes = [node('svc:b', 'service', 'b'), node('svc:a', 'service', 'a'), node('db:z', 'db', 'z'), node('db:y', 'db', 'y')];
   const edges = [{ from: 'svc:a', to: 'svc:b' }, { from: 'svc:b', to: 'svc:a' }];
