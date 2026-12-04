@@ -169,6 +169,26 @@ test('the copy shows while the head is past the top bar and the table does not f
   });
 });
 
+test('a jump that takes the head past the top bar in one frame shows the copy, as the table comes into view (ui.adoc#narrow-screens)', () => {
+  observedTable(({ wrap, edges, resizeTo, track }) => {
+    resizeTo(323);
+    const edge = edges.find((e) => e.target.classList.contains('head-edge'));
+    edge.target.getBoundingClientRect = () => ({ top: 540 });
+    edge.cross();
+    assert.equal(track().hidden, true, 'the head is below the window');
+    const table = edges.find((e) => e.target === wrap);
+    assert.ok(table, 'the observer watches the table as well as the edge');
+    assert.equal(table.cross, edge.cross);
+    // The edge was outside the root before the jump and after it, so only the table reports one.
+    edge.target.getBoundingClientRect = () => ({ top: -176 });
+    table.cross();
+    assert.equal(track().hidden, false, 'the head has passed the top bar and the table is on screen');
+    edge.target.getBoundingClientRect = () => ({ top: -2000 });
+    table.cross();
+    assert.ok(wrap.contains(track()), 'past the whole table the copy stays in the track, which ends with the wrap');
+  });
+});
+
 test('a table rebuilt under a page scrolled past its head has its copy at once, as a sort does (ui.adoc#narrow-screens)', () => {
   observedTable(({ resizeTo, track }) => {
     resizeTo(323);

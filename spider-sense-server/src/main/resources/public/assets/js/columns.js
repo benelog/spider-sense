@@ -134,8 +134,13 @@ function stickyHeadCopy(node, minWidth) {
     track.hidden = fits || edge.getBoundingClientRect().top >= topBarHeight();
     followTable();
   };
+  // An observer tells when a target goes in or out, so a jump that takes the edge from below the
+  // window to above the top bar in one frame tells nothing: the table coming into view does. A
+  // copy left showing by a jump past the whole table stays in the track, which ends with the wrap.
   if (typeof IntersectionObserver === 'function') {
-    new IntersectionObserver(paint, { rootMargin: -topBarHeight() + 'px 0px 0px 0px' }).observe(edge);
+    const observer = new IntersectionObserver(paint, { rootMargin: -topBarHeight() + 'px 0px 0px 0px' });
+    observer.observe(edge);
+    observer.observe(node);
   }
   return (nowFits) => { fits = nowFits; paint(); };
 }
