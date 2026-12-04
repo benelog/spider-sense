@@ -124,4 +124,10 @@ test {
             'spider-sense-agent/src/main/java/net/benelog/spidersense/launcher/SpiderSenseAgent.java'))
             .withPathSensitivity(PathSensitivity.RELATIVE)
             .withPropertyName('launcherSource')
+    // CliReferenceTest and InitTest compare the CLI's help and the skill with the manual's
+    // pages, so an edit to one of those pages runs the tests again.
+    inputs.files(rootProject.layout.projectDirectory.files(
+            'manual/modules/ROOT/pages/cli.adoc', 'manual/modules/ROOT/pages/agent-skill.adoc'))
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+            .withPropertyName('manualPages')
 }
