@@ -145,6 +145,42 @@ class ImporterTest {
     }
 
     /**
+     * A service sends its first spans while its earlier session is being imported: both
+     * find no row for it, and the other process commits its insert first. The import's
+     * insert waits for that commit and meets the primary key. The document is stored all
+     * the same, over the other process's row, which keeps its pid and is widened to the
+     * imported session, and the import announces no sighting of a row it did not write.
+     */
+    @Test
+    void anImportThatLosesTheInsertOfANewServiceStoresTheDocument() throws Exception {
+        EventBus events = new EventBus();
+        Importer announcing = new Importer(database.sql(), tingles, events);
+        try (EventBus.Subscription subscription = events.subscribe();
+                Connection other = database.sql().connection()) {
+            other.setAutoCommit(false);
+            try (PreparedStatement insert = other.prepareStatement(
+                    "INSERT INTO service (name, language, pid, first_seen, last_seen, resource)"
+                            + " VALUES ('orders', 'java', 100, ?, ?, '{}')")) {
+                insert.setLong(1, AT);
+                insert.setLong(2, AT);
+                insert.executeUpdate();
+            }
+            var importing = CompletableFuture.supplyAsync(() -> announcing.importDocument(document("orders")));
+            LockWaits.awaitRunning(database.sql(), "INSERT INTO service");
+            assertThat(importing).as("the insert waits for the other process's commit").isNotDone();
+            other.commit();
+
+            assertThat(importing.get(10, TimeUnit.SECONDS).spans()).isEqualTo(1);
+            assertThat(subscription.poll(0)).as("the row is the other process's").isNull();
+        }
+
+        assertThat(count("SELECT COUNT(*) FROM span")).isEqualTo(1);
+        assertThat(database.sql().query("SELECT pid, first_seen, last_seen FROM service WHERE name = 'orders'",
+                List.of(), rs -> rs.getLong(1) + "/" + rs.getLong(2) + "/" + rs.getLong(3)))
+                .containsExactly("100/" + (AT - 86_400_000L) + "/" + AT);
+    }
+
+    /**
      * A series whose points have all aged out still has its row until the orphan
      * sweep runs. An import that carries points of it must lock the row, as the
      * writer does, so a sweep running meanwhile waits for the import and keeps it.

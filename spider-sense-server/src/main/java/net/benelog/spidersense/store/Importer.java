@@ -16,6 +16,7 @@ import net.benelog.silkjson.Json;
 import net.benelog.silkjson.JsonValue;
 import net.benelog.silkjson.JsonObject;
 import net.benelog.silkjson.JsonArray;
+import org.h2.api.ErrorCode;
 import org.h2.jdbc.JdbcException;
 import org.jspecify.annotations.Nullable;
 
@@ -523,29 +524,61 @@ public final class Importer {
             // A stored row keeps its pid, language and resource: they describe the
             // process running here, not the one that ran the imported session.
             SeenRange stored = storedSeenRange(connection, service.name());
-            if (stored != null) {
-                // Updated only when it widens: an update locks the row the running
-                // writer updates on every flush of that service, until this commits.
-                if (service.firstSeen() < stored.first() || service.lastSeen() > stored.last()) {
-                    try (PreparedStatement update = connection.prepareStatement(
-                            "UPDATE service SET first_seen = LEAST(first_seen, ?),"
-                                    + " last_seen = GREATEST(last_seen, ?) WHERE name = ?")) {
-                        update.setLong(1, service.firstSeen());
-                        update.setLong(2, service.lastSeen());
-                        update.setString(3, service.name());
-                        update.executeUpdate();
-                    }
+            if (stored == null) {
+                if (insertService(connection, service)) {
+                    // The receipt the event names is the row's first_seen, as the writer's sighting is.
+                    inserted.add(new Batch.Sighting(service.name(), AttrJson.decode(service.resource()),
+                            service.firstSeen()));
+                    continue;
                 }
-                continue;
+                // Another process's row now: it announced it, and this import widens it.
+                stored = storedSeenRange(connection, service.name());
             }
-            try (PreparedStatement insert = connection.prepareStatement(ServiceRow.INSERT)) {
-                service.bindInsert(insert);
-                insert.executeUpdate();
+            if (stored != null) {
+                widen(connection, service, stored);
             }
-            // The receipt the event names is the row's first_seen, as the writer's sighting is.
-            inserted.add(new Batch.Sighting(service.name(), AttrJson.decode(service.resource()), service.firstSeen()));
         }
         return inserted;
+    }
+
+    /**
+     * Inserts {@code service}, unless another process sharing the file got there first,
+     * as {@code Writer.insertService} does. Both found no row for the service, and this
+     * insert waited for the other's commit and then met the primary key. H2 undoes that
+     * statement alone, so the import goes on with what it has written.
+     *
+     * @return whether the row is this import's, false when the other process's stands
+     */
+    private static boolean insertService(Connection connection, ServiceRow service) throws SQLException {
+        try (PreparedStatement insert = connection.prepareStatement(ServiceRow.INSERT)) {
+            service.bindInsert(insert);
+            insert.executeUpdate();
+            return true;
+        } catch (SQLException e) {
+            if (e.getErrorCode() == ErrorCode.DUPLICATE_KEY_1) {
+                return false;
+            }
+            throw e;
+        }
+    }
+
+    /**
+     * Widens the stored row to the imported session, and updates it only when that widens it:
+     * an update locks the row the running writer updates on every flush of that service,
+     * until this commits.
+     */
+    private static void widen(Connection connection, ServiceRow service, SeenRange stored) throws SQLException {
+        if (service.firstSeen() >= stored.first() && service.lastSeen() <= stored.last()) {
+            return;
+        }
+        try (PreparedStatement update = connection.prepareStatement(
+                "UPDATE service SET first_seen = LEAST(first_seen, ?),"
+                        + " last_seen = GREATEST(last_seen, ?) WHERE name = ?")) {
+            update.setLong(1, service.firstSeen());
+            update.setLong(2, service.lastSeen());
+            update.setString(3, service.name());
+            update.executeUpdate();
+        }
     }
 
     /** A service row's {@code first_seen} and {@code last_seen}. */
