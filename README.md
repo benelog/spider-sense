@@ -7,6 +7,7 @@
   <img src="https://img.shields.io/badge/OpenTelemetry-OTLP%2FHTTP-8a93a6?style=flat-square&labelColor=2b303b" alt="OpenTelemetry">
   <img src="https://img.shields.io/badge/UI-spot%20problems%20at%20a%20glance-8a93a6?style=flat-square&labelColor=2b303b" alt="UI: spot problems at a glance">
   <img src="https://img.shields.io/badge/one%20jar-yes-e2603f?style=flat-square&labelColor=2b303b" alt="One jar">
+  <a href="https://github.com/benelog/spider-sense/releases/latest"><img src="https://img.shields.io/github/v/release/benelog/spider-sense?style=flat-square&labelColor=2b303b&color=e2603f&label=download" alt="Download the latest release"></a>
 </p>
 
 # Spider Sense
@@ -62,12 +63,15 @@ Follow https://spider-sense.benelog.net/agent-quickstart.html to set up Spider S
 Run the application under Spider Sense, exercise it, and tell me the three biggest problems and the lines that cause them.
 ```
 
-By hand, it requires Java 25 or later, and the jar is built from a checkout of this repository, because 0.1.0 is not on Maven Central yet.
+By hand, it requires Java 25 or later and one jar, `spider-sense-1.0.0.jar`, which every release carries on the [Releases](https://github.com/benelog/spider-sense/releases/latest) page:
 
 ```bash
-./gradlew :spider-sense-agent:senseJar
-java -javaagent:spider-sense-agent/build/libs/spider-sense-0.1.0.jar -jar your-app.jar
+curl -fLO https://github.com/benelog/spider-sense/releases/download/v1.0.0/spider-sense-1.0.0.jar
+java -javaagent:spider-sense-1.0.0.jar -jar your-app.jar
 ```
+
+1.0.0 is not on Maven Central yet, so the release page is where the jar comes from.
+`./gradlew :spider-sense-agent:senseJar` builds the same jar from a checkout of this repository, under `spider-sense-agent/build/libs/`.
 
 Open <http://localhost:4000>.
 The service is named after `spring.application.name`, or else after the jar without its version; `-Dotel.service.name=` names it explicitly.
@@ -78,11 +82,11 @@ The service is named after `spring.application.name`, or else after the jar with
 | Agent, forwarding | `java -javaagent:spider-sense.jar -Dspidersense.collector=http://localhost:4000 -jar app.jar` | Several applications sharing one UI. |
 | Standalone | `java -jar spider-sense.jar` | Collector and UI only. Any OpenTelemetry SDK (Node.js, Python, Go, .NET) or agent sends to it with `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4000` and `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`; with `-javaagent:opentelemetry-javaagent.jar` that is a Java application under the stock agent. |
 
-Under Gradle the plugin puts the agent on `bootRun` and `run`, and with Maven the Spring Boot plugin's `agents` parameter does it:
+Under Gradle the plugin puts the agent on `bootRun` and `run` once it is on Maven Central, and with Maven the Spring Boot plugin's `agents` parameter does it:
 
 ```groovy
 plugins {
-    id 'net.benelog.spidersense' version '0.1.0'
+    id 'net.benelog.spidersense' version '1.0.0'
 }
 ```
 
@@ -126,7 +130,7 @@ Two skills teach an agent what to do with them: `skills/spider-sense/` runs the 
 The manual at <https://spider-sense.benelog.net> is the one documentation and the specification; its source is AsciiDoc under [manual/](manual/modules/ROOT/pages).
 
 - Getting started
-  - [Introduction](https://spider-sense.benelog.net/) and [Installation](https://spider-sense.benelog.net/install.html)
+  - [Introduction](https://spider-sense.benelog.net/) and [Installation](https://spider-sense.benelog.net/install.html): the jar from the [Releases](https://github.com/benelog/spider-sense/releases/latest) page or from a checkout
 - Running
   - [The Three Modes](https://spider-sense.benelog.net/modes.html): agent, forwarding and standalone
   - [Configuration](https://spider-sense.benelog.net/configuration.html): every property and environment variable

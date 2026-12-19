@@ -17,12 +17,18 @@ ls spider-sense-agent/build/libs/spider-sense-[0-9]*.jar   # in the Spider Sense
 ./gradlew :spider-sense-agent:senseJar                    # builds it if it is not there
 ```
 
-Anywhere else, ask the user where the jar is; a project with none gets one built from a checkout of <https://github.com/benelog/spider-sense>, as the manual's Installation chapter describes.
+Anywhere else, ask the user where the jar is; a project with none downloads it from the latest release on GitHub, <https://github.com/benelog/spider-sense/releases/latest>, where every release carries `spider-sense-<version>.jar`, as the manual's Installation chapter describes:
+
+```bash
+curl -fLO https://github.com/benelog/spider-sense/releases/download/v1.0.0/spider-sense-1.0.0.jar
+SENSE="$PWD/spider-sense-1.0.0.jar"
+```
+
 The single distributable jar is `spider-sense-<version>.jar`; the `spider-sense-agent-<version>.jar` beside it is the launcher alone, a build artifact, not the one to use.
 Keep the absolute path in a variable, because every command below wants it:
 
 ```bash
-SENSE="$PWD/spider-sense-agent/build/libs/spider-sense-0.1.0.jar"   # in the Spider Sense repository
+SENSE="$PWD/spider-sense-agent/build/libs/spider-sense-1.0.0.jar"   # in the Spider Sense repository
 ```
 
 ## The three modes
@@ -85,7 +91,7 @@ For a Gradle project, Spring Boot or the `application` plugin, this is the short
 
 ```groovy
 plugins {
-    id 'net.benelog.spidersense' version '0.1.0'
+    id 'net.benelog.spidersense' version '1.0.0'
 }
 ```
 
@@ -126,7 +132,7 @@ The `run` task forks a JVM whose arguments come from the build, not from the she
 
 ```groovy
 tasks.named('run') {
-    jvmArgs '-javaagent:/absolute/path/to/spider-sense-0.1.0.jar', '-Dotel.service.name=my-app'
+    jvmArgs '-javaagent:/absolute/path/to/spider-sense-1.0.0.jar', '-Dotel.service.name=my-app'
 }
 ```
 
@@ -139,14 +145,14 @@ The simplest path is to build the jar and run it, which is also what `scripts/de
 
 ```bash
 ./gradlew bootJar
-java -javaagent:"$SENSE" -Dotel.service.name=spring-orders -jar build/libs/spring-orders-0.1.0.jar
+java -javaagent:"$SENSE" -Dotel.service.name=spring-orders -jar build/libs/spring-orders-1.0.0.jar
 ```
 
 To stay on `bootRun` without the plugin:
 
 ```groovy
 tasks.named('bootRun') {
-    jvmArgs '-javaagent:/absolute/path/to/spider-sense-0.1.0.jar', '-Dotel.service.name=spring-orders'
+    jvmArgs '-javaagent:/absolute/path/to/spider-sense-1.0.0.jar', '-Dotel.service.name=spring-orders'
 }
 ```
 
@@ -176,7 +182,7 @@ Without the plugin, the task's own `jvmArgs` do the same:
 
 ```groovy
 tasks.named('test') {
-    jvmArgs '-javaagent:/absolute/path/to/spider-sense-0.1.0.jar',
+    jvmArgs '-javaagent:/absolute/path/to/spider-sense-1.0.0.jar',
             '-Dspidersense.collector=http://127.0.0.1:4000',
             '-Dotel.service.name=my-app-test'
 }
@@ -206,7 +212,7 @@ export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 In agent mode the application's first line of output says where to look, with `--url=` added when the port is not 4000:
 
 ```text
-[spider-sense] UI: http://127.0.0.1:4001  service: orders  CLI: java -jar /home/me/tools/spider-sense-0.1.0.jar findings --since=start --url=http://127.0.0.1:4001
+[spider-sense] UI: http://127.0.0.1:4001  service: orders  CLI: java -jar /home/me/tools/spider-sense-1.0.0.jar findings --since=start --url=http://127.0.0.1:4001
 ```
 
 The CLI line is the one to run, as printed; `status` asks the same Spider Sense:

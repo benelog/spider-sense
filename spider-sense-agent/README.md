@@ -4,7 +4,7 @@ This module is the launcher and the packaging task that assembles `spider-sense-
 
 ## What is in the jar
 
-`./gradlew :spider-sense-agent:senseJar` writes `spider-sense-agent/build/libs/spider-sense-0.1.0.jar`, roughly 33 MB, containing four things.
+`./gradlew :spider-sense-agent:senseJar` writes `spider-sense-agent/build/libs/spider-sense-1.0.0.jar`, roughly 33 MB, containing four things.
 
 - The stock OpenTelemetry Java agent 2.31.1, verbatim: its bootstrap classes at the top level (`io/opentelemetry/javaagent/**`), everything else under `inst/**` as `.classdata`, plus `META-INF/licenses/**` and `META-INF/native-image/**`.
 - The launcher, `net/benelog/spidersense/launcher/**`: a handful of small classes with no dependencies at all, because the agent appends this whole jar to the bootstrap class path, compiled for Java 17.

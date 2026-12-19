@@ -61,7 +61,7 @@ public class IndexController {
                     <td>Liveness</td><td class="fast">fast</td></tr>
               </table>
               <p>Run it under Spider Sense with
-                 <code>-javaagent:spider-sense-0.1.0.jar -Dspidersense.collector=http://localhost:4000</code>
+                 <code>-javaagent:spider-sense-1.0.0.jar -Dspidersense.collector=http://localhost:4000</code>
                  and watch the traces at <a href="http://localhost:4000">localhost:4000</a>.</p>
             </body>
             </html>

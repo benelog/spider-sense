@@ -13,7 +13,7 @@ build/install/load-gen/bin/load-gen --rps=4 --duration=0
 Under the agent, so the client side of each call is traced too:
 
 ```bash
-JAVA_OPTS="-javaagent:../../spider-sense-agent/build/libs/spider-sense-0.1.0.jar -Dspidersense.collector=http://localhost:4000 -Dotel.service.name=load-gen" \
+JAVA_OPTS="-javaagent:../../spider-sense-agent/build/libs/spider-sense-1.0.0.jar -Dspidersense.collector=http://localhost:4000 -Dotel.service.name=load-gen" \
   build/install/load-gen/bin/load-gen --rps=4
 ```
 

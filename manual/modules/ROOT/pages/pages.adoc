@@ -620,7 +620,7 @@ The error page asks `+GET /api/errors/{errorId}?format=text+`, and the query pag
 A `404`, a finding that has left the window since, is shown as a toast.
 
 Copy CLI line::
-Copies `java -jar <jar> <command> --since=<from> --until=<to>`, with the window's two instants as epoch milliseconds, such as `java -jar /home/me/tools/spider-sense-0.1.0.jar findings --since=1758000000000 --until=1758000900000`.
+Copies `java -jar <jar> <command> --since=<from> --until=<to>`, with the window's two instants as epoch milliseconds, such as `java -jar /home/me/tools/spider-sense-1.0.0.jar findings --since=1758000000000 --until=1758000900000`.
 The Findings page uses `findings`, with `--service=<name>` when the top bar's service filter is on.
 The error page uses `errors` and the query page `queries`, each with `--service=` the group's service.
 `<jar>` is `/api/status.jar`, the jar the server was started from, single-quoted when it holds a character a shell would read, and `spider-sense.jar` when the server does not know its jar.

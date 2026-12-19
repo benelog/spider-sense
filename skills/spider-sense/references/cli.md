@@ -158,7 +158,7 @@ $ java -jar spider-sense.jar status
 
 | field | value |
 | --- | --- |
-| name | Spider Sense 0.1.0 |
+| name | Spider Sense 1.0.0 |
 | mode | agent |
 | endpoint | http://127.0.0.1:4100 |
 | started | 2026-09-17T08:19:14.060+09:00 |

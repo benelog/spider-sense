@@ -50,16 +50,16 @@ In Spider Sense they land on the Metrics page as about ninety metrics for `sprin
 
 ```bash
 ./gradlew :examples:spring-orders:test          # 11 tests against jdbc:h2:mem:orders-test, about 7 s
-./gradlew :examples:spring-orders:bootJar       # build/libs/spring-orders-0.1.0.jar
-java -jar build/libs/spring-orders-0.1.0.jar    # plain, no agent
+./gradlew :examples:spring-orders:bootJar       # build/libs/spring-orders-1.0.0.jar
+java -jar build/libs/spring-orders-1.0.0.jar    # plain, no agent
 ```
 
 With Spider Sense, from this directory:
 
 ```bash
-java -javaagent:../../spider-sense-agent/build/libs/spider-sense-0.1.0.jar \
+java -javaagent:../../spider-sense-agent/build/libs/spider-sense-1.0.0.jar \
      -Dspidersense.collector=http://localhost:4000 \
-     -jar build/libs/spring-orders-0.1.0.jar
+     -jar build/libs/spring-orders-1.0.0.jar
 ```
 
 The service name does not have to be passed: `spring.application.name=spring-orders` is in `application.properties` inside the jar, and the OpenTelemetry agent's Spring Boot resource detector reads it when `otel.service.name` is unset.

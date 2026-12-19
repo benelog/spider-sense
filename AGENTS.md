@@ -62,7 +62,10 @@ npm test                                          # the UI tests (node --test ov
 scripts/demo-shared.sh                            # one standalone Spider Sense (:4000) all four example apps forward to, plus the load generator
 scripts/demo.sh                                   # each example app with its own embedded Spider Sense (:4000 to :4003)
 scripts/screenshots.sh                            # the pictures under manual/modules/ROOT/images, from the shared demo (needs Playwright)
+scripts/github-release.sh <version> notes.md      # the GitHub release of a pushed tag, with the jar attached (RELEASING.md)
 ```
+
+A release follows `RELEASING.md`; the `release` skill under `.claude/skills/release/` (linked from `.agents/skills/`) runs it end to end, and it lives outside `skills/` because everything there is bundled into the jar for `init`.
 
 Ports: silk-bookstore 8081 (embedded Spider Sense 4000), spring-orders 8082 (4001), servlet-warehouse 8083 (4002), batch-worker no HTTP port (4003); the shared standalone Spider Sense also uses 4000.
 H2 files for the examples live under `~/db/spider-sense/`.

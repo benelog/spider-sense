@@ -11,7 +11,7 @@ asciidoc:
   attributes:
     page-lang: en
     project-group: net.benelog.spidersense
-    project-version: 0.1.0
+    project-version: 1.0.0
     project-repo: benelog/spider-sense
     # What the jar bundles; kept in step with the root build.gradle.
     otel-agent-version: 2.31.1

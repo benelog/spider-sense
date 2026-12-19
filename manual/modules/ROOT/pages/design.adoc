@@ -153,6 +153,7 @@ A build tool that forks the application's JVM (`bootRun`, `run`, `spring-boot:ru
 xref:gradle-plugin.adoc[The Gradle Plugin] `net.benelog.spidersense`, an included build in `spider-sense-gradle-plugin`, does that for `bootRun` and `run` with a `jvmArgumentProvider`, and its `spiderSense { }` block has a property for every key of xref:configuration.adoc#properties[the configuration table].
 The Spring Boot Maven plugin's `agents` parameter does it for `spring-boot:run`, as xref:maven.adoc[Maven] describes.
 The jar and the plugin are published together to Maven Central as `net.benelog.spidersense:spider-sense` and `net.benelog.spidersense:spider-sense-gradle-plugin`, one version for both.
+The same jar is attached to the release of that version on GitHub, tagged `v<version>`, so it can be downloaded without a build tool (xref:install.adoc#download[From GitHub Releases]).
 
 [#the-server]
 == The server

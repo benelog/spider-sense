@@ -5,6 +5,24 @@ Spider Sense runs on Java 25 or later, and it measures an application on Java 17
 It is one jar, and that jar carries the OpenTelemetry Java agent, the collector, the UI and the command line.
 Nothing else has to be installed: no Docker, no account, and no server to run.
 
+[#download]
+== From GitHub Releases
+
+Every release attaches the jar to its page under https://github.com/{project-repo}/releases[Releases], as `spider-sense-<version>.jar` beside a `.sha256` file with its checksum.
+The latest release is always at https://github.com/{project-repo}/releases/latest[releases/latest].
+This is the way to get `{project-version}`:
+
+[source,bash,subs="attributes+"]
+----
+curl -fLO https://github.com/{project-repo}/releases/download/v{project-version}/spider-sense-{project-version}.jar
+curl -fLO https://github.com/{project-repo}/releases/download/v{project-version}/spider-sense-{project-version}.jar.sha256
+sha256sum -c spider-sense-{project-version}.jar.sha256
+SENSE="$PWD/spider-sense-{project-version}.jar"
+----
+
+`gh release download v{project-version} --repo {project-repo} --pattern '*.jar'` does the same with the GitHub CLI.
+The jar is the same file `./gradlew :spider-sense-agent:senseJar` builds (<<from-source,From a checkout>>), and the commands in this manual find it through `$SENSE`.
+
 [#coordinates]
 == Coordinates
 
@@ -12,7 +30,7 @@ Releases are published to https://central.sonatype.com/namespace/net.benelog.spi
 The current version is `{project-version}`.
 
 IMPORTANT: `{project-version}` is not on Maven Central yet, so the coordinates below do not resolve and a download from Maven Central answers `404`.
-Until it is published, build the jar from a checkout (<<from-source,From a checkout>>), and run `./gradlew publishToMavenLocal` there for a build that resolves the jar or the plugin from `mavenLocal()`.
+Until it is published, download the jar from GitHub Releases (<<download,From GitHub Releases>>), or build it from a checkout (<<from-source,From a checkout>>) and run `./gradlew publishToMavenLocal` there for a build that resolves the jar or the plugin from `mavenLocal()`.
 
 [cols="1,2,2",options="header"]
 |===
@@ -29,11 +47,13 @@ Until it is published, build the jar from a checkout (<<from-source,From a check
 
 The jar and the plugin are released together at one version, which is `version` in the root `gradle.properties` of the repository.
 By default the plugin resolves the jar at that same version, so a plugin and the jar it fetches are always the same release.
-The repository publishes both with `./gradlew publishToMavenLocal` into `~/.m2`, and, signed, with `./gradlew centralBundle` into one bundle for the Central Portal, as `RELEASING.md` in the repository describes.
+The repository publishes both with `./gradlew publishToMavenLocal` into `~/.m2`, and, signed, with `./gradlew centralBundle` into one bundle for the Central Portal, and attaches the jar to the release on GitHub, as `RELEASING.md` in the repository describes.
 The Gradle Plugin Portal proxies Maven Central, so the default `pluginManagement` finds the plugin.
 
+ifeval::["{page-component-version}" == "main"]
 NOTE: This manual describes `main`, which is ahead of the latest release, so a feature it documents may not be in `{project-version}` yet.
 Build the jar from a checkout to have everything it describes.
+endif::[]
 
 [#from-source]
 == From a checkout

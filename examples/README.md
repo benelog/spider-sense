@@ -26,10 +26,10 @@ Open <http://localhost:4000>, give the load generator a minute, and every page h
 The same data is in the jar's command line, written for an agent:
 
 ```bash
-java -jar spider-sense-agent/build/libs/spider-sense-0.1.0.jar findings --since=5m
+java -jar spider-sense-agent/build/libs/spider-sense-1.0.0.jar findings --since=5m
 ```
 
-After Ctrl-C the H2 file under `~/db/spider-sense/` still has everything, and `java -jar spider-sense-agent/build/libs/spider-sense-0.1.0.jar` opens the same screens on it.
+After Ctrl-C the H2 file under `~/db/spider-sense/` still has everything, and `java -jar spider-sense-agent/build/libs/spider-sense-1.0.0.jar` opens the same screens on it.
 `scripts/demo-site.sh record` runs the demo for five minutes and pushes its rows and the captured answers to the DoltHub database behind the recorded UI demo.
 
 ## Hand it to an agent

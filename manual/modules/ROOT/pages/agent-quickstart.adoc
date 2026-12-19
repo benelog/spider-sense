@@ -11,7 +11,7 @@ Everything below runs from one jar, so the first step is to have it.
 Which way depends on the project's build.
 
 IMPORTANT: `{project-version}` is not on Maven Central yet, so the first two rows below do not work as written until it is published.
-Until then, build the jar from a checkout, the last row, whatever the project's build (xref:install.adoc#coordinates[Coordinates]).
+Until then, download the jar from GitHub Releases, the third row, whatever the project's build (xref:install.adoc#coordinates[Coordinates]).
 
 [cols="1,3",options="header"]
 |===
@@ -26,6 +26,9 @@ The plugin resolves the jar from Maven Central, and `./gradlew spiderSenseInit` 
 | Download `{project-group}:spider-sense:{project-version}` from Maven Central into the project, for example `curl -fLo spider-sense.jar \https://repo1.maven.org/maven2/net/benelog/spidersense/spider-sense/{project-version}/spider-sense-{project-version}.jar` (xref:maven.adoc[Maven]).
 
 | A version not on Maven Central yet
+| Download it from the release on GitHub into the project, for example `curl -fLo spider-sense.jar \https://github.com/{project-repo}/releases/download/v{project-version}/spider-sense-{project-version}.jar` (xref:install.adoc#download[From GitHub Releases]).
+
+| A version not released yet
 | Build it from a checkout, and `./gradlew publishToMavenLocal` for a Gradle build that resolves it from `mavenLocal()` (xref:install.adoc#from-source[From a checkout]).
 |===
 

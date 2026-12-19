@@ -133,7 +133,7 @@ $ java -jar spider-sense.jar status
 
 | field | value |
 | --- | --- |
-| name | Spider Sense 0.1.0 |
+| name | Spider Sense 1.0.0 |
 | mode | agent |
 | endpoint | http://127.0.0.1:4100 |
 | started | 2026-09-17T08:19:14.060+09:00 |
@@ -997,7 +997,7 @@ The document carries every service, span, log record, metric, metric series, met
 
 [source,json]
 ----
-{ "spiderSense": { "version": "0.1.0", "schema": 9, "exportedAt": …, "window": { "from": …, "to": … }, "service": "…" | null },
+{ "spiderSense": { "version": "1.0.0", "schema": 9, "exportedAt": …, "window": { "from": …, "to": … }, "service": "…" | null },
   "services": [ { "name": "…", "language": "…", "pid": …, "firstSeen": …, "lastSeen": …, "resource": { … } } ],
   "spans": [ { …every column of the span table except id, attributes and events as the objects they are… } ],
   "logs": [ { …every column of log except id… } ],

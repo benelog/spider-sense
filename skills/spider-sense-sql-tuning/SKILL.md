@@ -10,7 +10,7 @@ description: >-
   It builds on the spider-sense skill, which runs the loop; this one decides what to change in the database and in the data access code.
 license: Apache-2.0
 metadata:
-  version: "0.1.0"
+  version: "1.0.0"
   homepage: https://github.com/benelog/spider-sense
 ---
 

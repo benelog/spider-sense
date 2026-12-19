@@ -44,7 +44,7 @@ Before the application's own output, the launcher prints one line on stdout:
 
 [source,text]
 ----
-[spider-sense] UI: http://127.0.0.1:4000  service: my-app  CLI: java -jar /home/me/tools/spider-sense-0.1.0.jar findings --since=start
+[spider-sense] UI: http://127.0.0.1:4000  service: my-app  CLI: java -jar /home/me/tools/spider-sense-1.0.0.jar findings --since=start
 ----
 
 It names the UI, the service the telemetry carries, and the command that asks this Spider Sense from a terminal, with the jar's own absolute path.
@@ -71,7 +71,7 @@ When nothing accepts a connection at the collector as the application starts, th
 
 [source,text]
 ----
-[spider-sense] nothing answers at http://127.0.0.1:4199 yet; start it with: java -jar /home/me/tools/spider-sense-0.1.0.jar --port=4199 (exports are retried)
+[spider-sense] nothing answers at http://127.0.0.1:4199 yet; start it with: java -jar /home/me/tools/spider-sense-1.0.0.jar --port=4199 (exports are retried)
 ----
 
 The application starts and exports all the same, and the first export after the collector is up arrives.
@@ -93,7 +93,7 @@ Anything that speaks OTLP/HTTP can send to it: the two modes above, another lang
 The standalone jar takes its properties as `--key=value` arguments as well as system properties, so `java -jar "$SENSE" --port=4001` is the same as `-Dspidersense.port=4001`.
 The banner names the UI, the database, and the commands to send to it and to ask it, each with the jar's own absolute path.
 A command single-quotes a URL a shell would read as a pattern, such as `'http://[::1]:4000'`, so zsh takes it as it is.
-It quotes the jar's path the same way when the path holds a space, a quote, a `$` or anything else a shell would split or expand, such as `'/home/me/OBrien'\''s tools/spider-sense-0.1.0.jar'`, and so does every other line of the launcher that names the jar.
+It quotes the jar's path the same way when the path holds a space, a quote, a `$` or anything else a shell would split or expand, such as `'/home/me/OBrien'\''s tools/spider-sense-1.0.0.jar'`, and so does every other line of the launcher that names the jar.
 The difference is that an argument is checked: a malformed number such as `--port=abc`, or a key the jar does not take such as `--prot=4001`, is a usage error that exits `2` without starting, where `-Dspidersense.port=abc` is a warning and the default (xref:configuration.adoc[Configuration] lists the keys).
 Every argument is a `--key=value`, apart from `--help` and `--version`, so a key without a value, a lone `--`, and a word such as a command after a flag are usage errors too.
 A command goes first, as xref:cli.adoc#invocation[The CLI] describes.
@@ -102,7 +102,7 @@ When a Spider Sense holds it, standalone or embedded in an application, the line
 
 [source,text]
 ----
-spider-sense: a Spider Sense is already running at http://127.0.0.1:4000; open it, or ask it from a terminal (java -jar /home/me/tools/spider-sense-0.1.0.jar help lists the commands); --port= starts a second one
+spider-sense: a Spider Sense is already running at http://127.0.0.1:4000; open it, or ask it from a terminal (java -jar /home/me/tools/spider-sense-1.0.0.jar help lists the commands); --port= starts a second one
 ----
 
 When anything else holds it, the line names the key that moves this one, by each of its names: `spider-sense: port 4001 is in use; set spidersense.port to a free one (--port= on the command line, port in the Gradle block) (…)`.
@@ -302,7 +302,7 @@ When none answers there, nothing is exported, and the launcher says so in one li
 
 [source,text]
 ----
-[spider-sense] the embedded UI needs Java 25 or later, and this JVM is Java 21.0.8, so nothing is exported; forward to a Spider Sense on Java 25 with -Dspidersense.collector=http://127.0.0.1:4000, started by: java -jar /home/me/tools/spider-sense-0.1.0.jar
+[spider-sense] the embedded UI needs Java 25 or later, and this JVM is Java 21.0.8, so nothing is exported; forward to a Spider Sense on Java 25 with -Dspidersense.collector=http://127.0.0.1:4000, started by: java -jar /home/me/tools/spider-sense-1.0.0.jar
 ----
 
 On Java 8 to 16 the launcher prints one line, `this JVM is Java <version>, and Spider Sense needs 17 or later; the application runs without it`, and the application starts uninstrumented.

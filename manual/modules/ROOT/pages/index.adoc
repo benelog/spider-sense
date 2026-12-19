@@ -128,7 +128,7 @@ https://spider-sense.benelog.net/demo[A recording of that demo] is published as 
 
 == Where to go next
 
-xref:install.adoc[Installation] gets the jar, from Maven Central or from a checkout.
+xref:install.adoc[Installation] gets the jar, from GitHub Releases, from Maven Central or from a checkout.
 xref:modes.adoc[The Three Modes] explains agent, forwarding and standalone, and which one a given setup wants.
 xref:configuration.adoc[Configuration] lists every property.
 xref:agent-loop.adoc[The Loop] lists the steps an AI agent runs with the command line.
