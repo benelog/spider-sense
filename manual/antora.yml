@@ -3,9 +3,7 @@ title: Spider Sense
 # main is the manual as it is being written, ahead of any release. A released
 # manual is a docs/x.y.z branch, which scripts/docs-branch.sh cuts from the
 # tag (RELEASING.md), and the site lists every one of them beside this one.
-version: main
-display_version: main (unreleased)
-prerelease: true
+version: 1.0.0
 start_page: index.adoc
 asciidoc:
   attributes:
