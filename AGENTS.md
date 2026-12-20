@@ -48,6 +48,7 @@ The ones to know are `design.adoc` (architecture and decisions), `storage.adoc` 
   The prose rules are Spider Silk's `.claude/skills/doc-tone/SKILL.md`: lead with the conclusion, one idea per sentence, the register of a technical reference manual.
 - Commit messages say what the change does, without conventional-commit prefixes and without issue references, in the subject or the body.
 - When a commit resolves or advances a GitHub issue, the link goes the other way: after pushing, comment on the issue with the commit URL (`gh issue comment <n> --body "…"`), and close the issue from that comment when the work is complete.
+- What an issue waits on is GitHub's "blocked by" relation as well as a sentence in its text, and an issue whose blocker is still open waits for it; the `issue-relations` skill under `.claude/skills/` (linked from `.agents/skills/`) says when and how.
 
 ## Build / run
 
